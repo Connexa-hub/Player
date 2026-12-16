@@ -3,6 +3,7 @@ package com.brouken.player.core.design
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -33,8 +34,8 @@ fun GlassSurface(
         modifier = modifier
             .clip(shape)
             .blur(radius = blurRadius)
-            .background(PlayerColors.GlassFillDark, shape)
-            .border(width = 1.dp, color = PlayerColors.GlassStrokeDark, shape = shape),
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), shape)
+            .border(width = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape = shape),
     ) {
         content()
     }

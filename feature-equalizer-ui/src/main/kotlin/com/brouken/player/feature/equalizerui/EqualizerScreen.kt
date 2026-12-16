@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -19,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.brouken.player.core.design.GlassSurface
 import com.brouken.player.core.design.PlayerColors
@@ -58,7 +58,7 @@ fun EqualizerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "Equalizer", style = PlayerTypography.headline, color = Color.White)
+                Text(text = "Equalizer", style = PlayerTypography.headline, color = MaterialTheme.colorScheme.onSurface)
                 Switch(
                     checked = state.enabled,
                     onCheckedChange = onEnabledChange,
@@ -78,8 +78,8 @@ fun EqualizerScreen(
                         onClick = { onPresetSelected(preset) },
                         label = { Text(preset.label, style = PlayerTypography.label) },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = PlayerColors.GlassFillDark,
-                            labelColor = PlayerColors.Neutral80,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     )
                 }
@@ -115,7 +115,7 @@ private fun EqualizerBandRow(
         Text(
             text = band.label,
             style = PlayerTypography.label,
-            color = PlayerColors.Neutral80,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(56.dp),
         )
         Slider(
@@ -129,13 +129,13 @@ private fun EqualizerBandRow(
             colors = SliderDefaults.colors(
                 thumbColor = PlayerColors.AccentViolet,
                 activeTrackColor = PlayerColors.AccentViolet,
-                inactiveTrackColor = PlayerColors.GlassFillDark,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
             ),
         )
         Text(
             text = "${if (band.gainDb >= 0) "+" else ""}${band.gainDb.roundToInt()}",
             style = PlayerTypography.timecode,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.width(40.dp),
         )
     }
