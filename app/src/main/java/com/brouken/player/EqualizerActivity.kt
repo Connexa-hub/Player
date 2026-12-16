@@ -19,13 +19,14 @@ import com.brouken.player.feature.equalizerui.EqualizerBandUiState
 import com.brouken.player.feature.equalizerui.EqualizerPresetUiItem
 import com.brouken.player.feature.equalizerui.EqualizerScreen
 import com.brouken.player.feature.equalizerui.EqualizerUiState
+import com.brouken.player.lucent.EqualizerEngine
+import com.brouken.player.lucent.LucentPrefs
+import androidx.compose.ui.graphics.Color
 
 /**
- * Experimental (see `Prefs.useComposeControls`/`docs/TUTORIAL_COVERAGE.md`): the equalizer
- * settings screen. Reads and persists `Prefs.equalizerEnabled`/`equalizerBandGainsDb`, but does
- * **not** yet affect actual audio output — `core-audio-dsp`'s `GraphicEqualizerAudioProcessor`
- * exists and is tested, but isn't wired into the playback pipeline yet (see that module's
- * class-level doc for exactly why that's a separate, deliberately later step).
+ * Equalizer screen. Since v0.199 the processor is wired into the real playback
+ * pipeline (see EqualizerEngine + PlaybackEngine audio processors), so changes here
+ * are audible immediately, including mid-playback.
  */
 class EqualizerActivity : AppCompatActivity() {
 
@@ -43,7 +44,8 @@ class EqualizerActivity : AppCompatActivity() {
         )
 
         setContent {
-            PlayerTheme(mode = PlayerThemeMode.System) {
+            val lucentPrefs = LucentPrefs(this)
+            PlayerTheme(mode = lucentPrefs.themeMode, accent = Color(lucentPrefs.accentArgb)) {
                 var enabled by remember { mutableStateOf(prefs.equalizerEnabled) }
                 var gains by remember { mutableStateOf(prefs.equalizerBandGainsDb.toList()) }
 
@@ -65,15 +67,15 @@ class EqualizerActivity : AppCompatActivity() {
                     presets = presets,
                     onEnabledChange = { newEnabled ->
                         enabled = newEnabled
-                        prefs.updateEqualizer(newEnabled, gains.toFloatArray())
+                        prefs.updateEqualizer(newEnabled, gains.toFloatArray()); EqualizerEngine.apply(newEnabled, gains.toFloatArray())
                     },
                     onBandGainChange = { bandIndex, gainDb ->
                         gains = gains.toMutableList().also { it[bandIndex] = gainDb }
-                        prefs.updateEqualizer(enabled, gains.toFloatArray())
+                        prefs.updateEqualizer(enabled, gains.toFloatArray()); EqualizerEngine.apply(enabled, gains.toFloatArray())
                     },
                     onPresetSelected = { preset ->
                         gains = preset.gainsDb.toList()
-                        prefs.updateEqualizer(enabled, gains.toFloatArray())
+                        prefs.updateEqualizer(enabled, gains.toFloatArray()); EqualizerEngine.apply(enabled, gains.toFloatArray())
                     },
                 )
             }
