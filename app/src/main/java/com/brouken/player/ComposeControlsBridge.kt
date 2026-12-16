@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -229,7 +231,7 @@ class ComposeControlsBridge(
     @Composable
     private fun ControlsUi() {
         Box(Modifier.fillMaxSize()) {
-            if (showStats) StatsOverlay(Modifier.align(Alignment.TopStart).padding(top = 84.dp, start = 16.dp))
+            if (showStats) StatsOverlay(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 84.dp, start = 16.dp))
             if (lockedUi) {
                 Surface(
                     shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
@@ -248,6 +250,7 @@ class ComposeControlsBridge(
                         Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(
                                 listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent)))
+                            .statusBarsPadding()
                             .padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -324,6 +327,7 @@ class ComposeControlsBridge(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                            .navigationBarsPadding()
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                     ) {
                         if (abStart != null || abEnd != null) {
@@ -408,7 +412,7 @@ class ComposeControlsBridge(
             if (!controlsVisible) {
                 Surface(
                     shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.45f),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp)
                         .pressScale { showControls() },
                 ) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Show controls", tint = Color.White,

@@ -23,15 +23,23 @@ data class VideoItem(
     val dateModifiedSec: Long,
     val mimeType: String?,
 ) {
+    /** Shorter side decides, so portrait videos aren't mislabelled (1080×1920 is 1080p). */
     val resolutionLabel: String
-        get() = when {
-            height >= 2160 -> "4K"
-            height >= 1440 -> "1440p"
-            height >= 1080 -> "1080p"
-            height >= 720 -> "720p"
-            height >= 480 -> "480p"
-            height > 0 -> "${height}p"
-            else -> ""
+        get() {
+            val side = when {
+                width > 0 && height > 0 -> minOf(width, height)
+                height > 0 -> height
+                else -> width
+            }
+            return when {
+                side >= 2160 -> "4K"
+                side >= 1440 -> "1440p"
+                side >= 1080 -> "1080p"
+                side >= 720 -> "720p"
+                side >= 480 -> "480p"
+                side > 0 -> "${side}p"
+                else -> ""
+            }
         }
 }
 

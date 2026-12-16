@@ -14,7 +14,7 @@ android {
         applicationId "com.lucent.player"
         minSdkVersion 21
         targetSdkVersion 35
-        versionCode 199
+        versionCode 200
         versionName "0.${versionCode}"
         archivesBaseName = "Lucent.v${versionName}"
         if (abiFilter) {

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -60,13 +63,16 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,7 +117,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 enum class HomeTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
@@ -121,12 +130,17 @@ enum class HomeTab(val label: String, val icon: ImageVector) {
     STREAM("Stream", Icons.Filled.Link),
 }
 
+enum class VideoFilter { CONTINUE, FAVOURITES, RESOLUTION }
+
 /**
  * Lucent's front door (v0.199): onboarding on first launch, then a VLC-style library
  * home with pill icon tabs — never a bare "choose a video" chooser.
  */
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Edge-to-edge with explicit safe-drawing padding on every screen, so content
+        // never sits under the status/navigation bars (v0.199 overflowed the status bar).
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val prefs = LucentPrefs(this)
         setContent {
@@ -159,6 +173,11 @@ private fun LucentHome(
     val scope = rememberCoroutineScope()
     var showOnboarding by remember { mutableStateOf(!prefs.onboardingDone) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAnalytics by remember { mutableStateOf(false) }
+    var userName by remember { mutableStateOf(prefs.userName) }
+    var namePromptDismissed by remember { mutableStateOf(prefs.namePromptDismissed) }
+    var videoFilter by remember { mutableStateOf<VideoFilter?>(null) }
+    var resolutionFilter by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableStateOf(HomeTab.HOME) }
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -229,7 +248,9 @@ private fun LucentHome(
                 putExtra("lucent_queue_index", queueIndex.coerceAtLeast(0))
             }
         }
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }.onFailure {
+            Toast.makeText(context, "Couldn't open the player: ${it.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun playItem(item: VideoItem) = play(item.uri, item.title)
@@ -237,6 +258,36 @@ private fun LucentHome(
     fun playQueue(item: VideoItem) {
         val folderItems = LibraryLogic.sort(videos.filter { it.folder == item.folder }, LibrarySort.NAME)
         play(item.uri, item.title, folderItems, folderItems.indexOfFirst { it.id == item.id })
+    }
+
+    val analytics = remember(videos, history, downloadedFiles, downloadTasks, convertTasks, refreshKey) {
+        AnalyticsLogic.compute(
+            videos = videos,
+            history = history.map { HistorySnapshot.of(it) },
+            lucentFiles = downloadedFiles,
+            downloadTasks = downloadTasks,
+            convertTasks = convertTasks,
+            bookmarksCount = prefs.allBookmarks().size,
+            recentStreamsCount = prefs.recentStreams().size,
+        )
+    }
+    val filteredVideos = when (videoFilter) {
+        VideoFilter.CONTINUE -> analytics.continueWatching
+        VideoFilter.FAVOURITES -> videos.filter { historyByUri[it.uri.toString()]?.isFavorite == true }
+        VideoFilter.RESOLUTION -> videos.filter {
+            AnalyticsLogic.resolutionBucket(it.width, it.height) == resolutionFilter
+        }
+        null -> videos
+    }
+    val filterLabel = when (videoFilter) {
+        VideoFilter.CONTINUE -> "Continue watching"
+        VideoFilter.FAVOURITES -> "Favourites"
+        VideoFilter.RESOLUTION -> "${resolutionFilter ?: ""} videos"
+        null -> null
+    }
+    fun openFiltered(filter: VideoFilter?, resolution: String? = null) {
+        videoFilter = filter; resolutionFilter = resolution
+        showAnalytics = false; tab = HomeTab.VIDEOS
     }
 
     val openFileLauncher = rememberLauncherForActivityResult(
@@ -294,6 +345,8 @@ private fun LucentHome(
             onAccentChange = onAccentChange,
             themeMode = themeMode,
             onThemeChange = onThemeChange,
+            userName = userName,
+            onNameChange = { userName = it; prefs.userName = it },
             onFinish = {
                 prefs.onboardingDone = true
                 showOnboarding = false
@@ -315,11 +368,77 @@ private fun LucentHome(
             onOpenEqualizer = { context.startActivity(Intent(context, EqualizerActivity::class.java)) },
             onOpenLegacySettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
             onReplayOnboarding = { showSettings = false; showOnboarding = true },
+            userName = userName,
+            onNameChange = { userName = it; prefs.userName = it },
         )
         return
     }
 
-    Box(Modifier.fillMaxSize()) {
+    if (showAnalytics) {
+        BackHandler { showAnalytics = false }
+        AnalyticsScreen(
+            data = analytics,
+            historyByUri = historyByUri,
+            onBack = { showAnalytics = false },
+            onOpenAllVideos = { openFiltered(null) },
+            onOpenLargestVideos = {
+                sortName = LibrarySort.SIZE.name; prefs.librarySort = sortName; openFiltered(null)
+            },
+            onOpenLongestVideos = {
+                sortName = LibrarySort.DURATION.name; prefs.librarySort = sortName; openFiltered(null)
+            },
+            onOpenContinueWatching = { openFiltered(VideoFilter.CONTINUE) },
+            onOpenFavourites = { openFiltered(VideoFilter.FAVOURITES) },
+            onOpenDownloads = { showAnalytics = false; tab = HomeTab.DOWNLOADS },
+            onOpenFolders = { showAnalytics = false; openFolder = null; tab = HomeTab.FOLDERS },
+            onOpenFolder = { name -> showAnalytics = false; openFolder = name; tab = HomeTab.FOLDERS },
+            onOpenResolution = { label -> openFiltered(VideoFilter.RESOLUTION, label) },
+            onPlay = ::playItem,
+            onMore = { sheetItem = it },
+        )
+        // Item sheets still work from analytics.
+        sheetItem?.let { item ->
+            val fav = historyByUri[item.uri.toString()]?.isFavorite == true
+            VideoActionsSheet(
+                item = item, isFavorite = fav,
+                onDismiss = { sheetItem = null },
+                onPlay = { sheetItem = null; playItem(item) },
+                onPlayQueue = { sheetItem = null; playQueue(item) },
+                onToggleFavorite = {
+                    recorder.setFavoriteAsync(item.uri.toString(), !fav); sheetItem = null
+                },
+                onConvert = { sheetItem = null; convertItem = item },
+                onSubtitles = { sheetItem = null; subtitleItem = item },
+                onShare = {
+                    sheetItem = null
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = item.mimeType ?: "video/*"
+                        putExtra(Intent.EXTRA_STREAM, item.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(share, "Share video")) }
+                },
+                onDetails = { sheetItem = null; detailsItem = item },
+                onDelete = { sheetItem = null; deleteItem(item) },
+            )
+        }
+        convertItem?.let { item ->
+            ConvertSheet(
+                title = item.title,
+                defaultPreset = ConverterLogic.presetByName(prefs.converterPreset),
+                onDismiss = { convertItem = null },
+                onConvert = { preset ->
+                    prefs.converterPreset = preset.name
+                    Converter.convert(context, item.uri, item.title, preset)
+                    convertItem = null; showAnalytics = false; tab = HomeTab.DOWNLOADS
+                },
+            )
+        }
+        detailsItem?.let { item -> DetailsSheet(item) { detailsItem = null } }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
@@ -340,9 +459,21 @@ private fun LucentHome(
                     onGoTab = { tab = it },
                     onOpenSettings = { showSettings = true },
                     onOpenEqualizer = { context.startActivity(Intent(context, EqualizerActivity::class.java)) },
+                    userName = userName,
+                    showNamePrompt = userName.isBlank() && !namePromptDismissed,
+                    onSaveName = { name ->
+                        userName = GreetingLogic.cleanName(name); prefs.userName = userName
+                    },
+                    onDismissNamePrompt = {
+                        namePromptDismissed = true; prefs.namePromptDismissed = true
+                    },
+                    analytics = analytics,
+                    onOpenAnalytics = { showAnalytics = true },
+                    onOpenContinueWatching = { openFiltered(VideoFilter.CONTINUE) },
+                    onOpenFavourites = { openFiltered(VideoFilter.FAVOURITES) },
                 )
                 HomeTab.VIDEOS -> VideosTabContent(
-                    videos = LibraryLogic.sort(LibraryLogic.search(videos, searchQuery),
+                    videos = LibraryLogic.sort(LibraryLogic.search(filteredVideos, searchQuery),
                         runCatching { LibrarySort.valueOf(sortName) }.getOrDefault(LibrarySort.RECENT)),
                     loading = loading, hasPermission = hasPermission,
                     searchQuery = searchQuery, onSearch = { searchQuery = it },
@@ -353,6 +484,8 @@ private fun LucentHome(
                     onRequestPermission = { permissionLauncher.launch(permission) },
                     onOpenFile = { openFileLauncher.launch(arrayOf("video/*", "audio/*")) },
                     onPlay = ::playItem, onMore = { sheetItem = it },
+                    filterLabel = filterLabel,
+                    onClearFilter = { videoFilter = null; resolutionFilter = null },
                 )
                 HomeTab.FOLDERS -> FoldersTabContent(
                     videos = videos, loading = loading, hasPermission = hasPermission,
@@ -581,13 +714,22 @@ private fun HomeTabContent(
     onGoTab: (HomeTab) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    userName: String,
+    showNamePrompt: Boolean,
+    onSaveName: (String) -> Unit,
+    onDismissNamePrompt: () -> Unit,
+    analytics: AnalyticsData,
+    onOpenAnalytics: () -> Unit,
+    onOpenContinueWatching: () -> Unit,
+    onOpenFavourites: () -> Unit,
 ) {
-    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        in 17..20 -> "Good evening"
-        else -> "Good night"
+    val greeting = GreetingLogic.greetingForHour(
+        Calendar.getInstance().get(Calendar.HOUR_OF_DAY), userName,
+    )
+    val today = remember {
+        SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
     }
+    var nameInput by remember { mutableStateOf("") }
     val continueWatching = videos.filter { item ->
         historyByUri[item.uri.toString()]?.let {
             ResumePolicy.isResumable(it.lastPositionMs, it.durationMs)
@@ -602,8 +744,18 @@ private fun HomeTabContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(greeting, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    Text("Lucent", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        greeting,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 34.sp,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "$today · Lucent",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings")
@@ -648,6 +800,85 @@ private fun HomeTabContent(
                 QuickAction(Icons.Filled.Transform, "Convert") { onGoTab(HomeTab.VIDEOS) }
                 QuickAction(Icons.Filled.Subtitles, "Subtitles") { onGoTab(HomeTab.VIDEOS) }
                 QuickAction(Icons.Filled.Tune, "Equalizer") { onOpenEqualizer() }
+            }
+            if (showNamePrompt) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Person, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Text("What should I call you?", fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = onDismissNamePrompt, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Filled.Close, contentDescription = "Not now",
+                                    modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Text(
+                            "No sign-in, no account — your name stays on this phone and " +
+                                "Lucent will greet you with it.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.5.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = nameInput, onValueChange = { nameInput = it },
+                                label = { Text("Your name") }, singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            PillButton("Save") {
+                                if (nameInput.isNotBlank()) onSaveName(nameInput)
+                            }
+                        }
+                    }
+                }
+            }
+            // Analytics preview — real numbers, every card opens its filtered view.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.BarChart, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Your analytics", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("See all", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.pressScale(onOpenAnalytics).padding(6.dp))
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    AnalyticsStatCard(Icons.Filled.Movie, "${analytics.totalVideos}",
+                        "Videos · ${LibraryLogic.formatSize(analytics.totalSizeBytes).ifBlank { "0 B" }}",
+                        Modifier.width(152.dp)) { onGoTab(HomeTab.VIDEOS) }
+                }
+                item {
+                    AnalyticsStatCard(Icons.Filled.PlayArrow, "${analytics.continueWatchingCount}",
+                        "Continue watching", Modifier.width(152.dp), onOpenContinueWatching)
+                }
+                item {
+                    AnalyticsStatCard(Icons.Filled.Favorite, "${analytics.favouritesCount}",
+                        "Favourites", Modifier.width(152.dp), onOpenFavourites)
+                }
+                item {
+                    AnalyticsStatCard(Icons.Filled.Storage,
+                        AnalyticsLogic.formatTotalDuration(analytics.totalDurationMs),
+                        "Of video in your library", Modifier.width(152.dp), onOpenAnalytics)
+                }
+                item {
+                    AnalyticsStatCard(Icons.Filled.CloudDownload, "${analytics.lucentFilesCount}",
+                        "Downloads & conversions", Modifier.width(152.dp)) { onGoTab(HomeTab.DOWNLOADS) }
+                }
             }
         }
         if (!hasPermission) {
@@ -769,6 +1000,8 @@ private fun VideosTabContent(
     onOpenFile: () -> Unit,
     onPlay: (VideoItem) -> Unit,
     onMore: (VideoItem) -> Unit,
+    filterLabel: String? = null,
+    onClearFilter: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -783,6 +1016,23 @@ private fun VideosTabContent(
             IconButton(onClick = onToggleGrid) {
                 Icon(if (grid) Icons.Filled.ViewList else Icons.Filled.GridView,
                     contentDescription = if (grid) "List view" else "Grid view")
+            }
+        }
+        if (filterLabel != null) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    .pressScale(onClearFilter),
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(filterLabel, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, fontSize = 13.5.sp)
+                    Spacer(Modifier.width(7.dp))
+                    Icon(Icons.Filled.Close, contentDescription = "Clear filter",
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                }
             }
         }
         OutlinedTextField(
@@ -800,7 +1050,9 @@ private fun VideosTabContent(
             }
             videos.isEmpty() -> EmptyState(
                 Icons.Filled.Search, "Nothing matches",
-                if (searchQuery.isBlank()) "No videos on this phone yet — stream or download one."
+                if (filterLabel != null && searchQuery.isBlank())
+                    "Nothing in $filterLabel yet. Tap the filter chip above to see all videos."
+                else if (searchQuery.isBlank()) "No videos on this phone yet — stream or download one."
                 else "No videos match “$searchQuery”. Try a different search.",
             )
             grid -> LazyVerticalGrid(
@@ -951,11 +1203,14 @@ private fun Onboarding(
     onAccentChange: (Long) -> Unit,
     themeMode: com.brouken.player.core.design.PlayerThemeMode,
     onThemeChange: (com.brouken.player.core.design.PlayerThemeMode) -> Unit,
+    userName: String,
+    onNameChange: (String) -> Unit,
     onFinish: () -> Unit,
 ) {
-    val pagerState = rememberPagerState(pageCount = { 4 })
+    var nameInput by remember { mutableStateOf(userName) }
+    val pagerState = rememberPagerState(pageCount = { 5 })
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -963,7 +1218,7 @@ private fun Onboarding(
             Text("Lucent", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp,
                 color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
             Text("Skip", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.pressScale(onFinish).padding(8.dp))
+                modifier = Modifier.pressScale { onNameChange(nameInput); onFinish() }.padding(8.dp))
         }
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
             Column(
@@ -996,6 +1251,47 @@ private fun Onboarding(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 23.sp)
                     }
                     1 -> {
+                        Surface(shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) {
+                            Icon(Icons.Filled.Person, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(24.dp).size(44.dp))
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        Text("What should I call you?",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Lucent will greet you by name. No sign-in, no registration, " +
+                                "no account — it stays on this phone, and you can change it " +
+                                "anytime in Settings.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.5.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 22.sp,
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        OutlinedTextField(
+                            value = nameInput,
+                            onValueChange = { nameInput = it },
+                            label = { Text("Your name") },
+                            placeholder = { Text("e.g. Alex") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (nameInput.isNotBlank()) {
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                GreetingLogic.greetingForHour(
+                                    Calendar.getInstance().get(Calendar.HOUR_OF_DAY), nameInput,
+                                ) + " 👋",
+                                fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    2 -> {
                         OnboardFeature(Icons.Filled.Movie, "Your library, organised",
                             "Folders, continue watching, favourites and search — like VLC, but gorgeous.")
                         OnboardFeature(Icons.Filled.Link, "Stream & download",
@@ -1005,7 +1301,7 @@ private fun Onboarding(
                         OnboardFeature(Icons.Filled.Subtitles, "Subtitles, handled",
                             "Online lookup, styling, timing offset — plus bookmarks and A–B loop for tutorials.")
                     }
-                    2 -> {
+                    3 -> {
                         Text("Make it yours", style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold)
                         Spacer(Modifier.height(8.dp))
@@ -1084,7 +1380,7 @@ private fun Onboarding(
             Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
         ) {
-            repeat(4) { i ->
+            repeat(5) { i ->
                 val selected = pagerState.currentPage == i
                 val w by animateDpAsState(if (selected) 26.dp else 8.dp, tween(280), label = "dot")
                 Box(Modifier.padding(horizontal = 3.dp).width(w).height(8.dp).clip(CircleShape)
@@ -1097,13 +1393,14 @@ private fun Onboarding(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().pressScale {
-                    if (pagerState.currentPage < 3) {
+                    onNameChange(nameInput)
+                    if (pagerState.currentPage < 4) {
                         scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                     } else onFinish()
                 },
             ) {
                 Text(
-                    if (pagerState.currentPage < 3) "Continue" else "Start watching",
+                    if (pagerState.currentPage < 4) "Continue" else "Start watching",
                     color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(vertical = 16.dp),
