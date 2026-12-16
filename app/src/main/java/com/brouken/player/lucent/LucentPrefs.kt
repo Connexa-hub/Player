@@ -105,10 +105,6 @@ class LucentPrefs(context: Context) {
         get() = sp.getLong(K_SUB_OFFSET, 0L)
         set(v) = sp.edit().putLong(K_SUB_OFFSET, v).apply()
 
-    /** User-supplied OpenSubtitles API key; empty = online lookup not enabled yet. */
-    var openSubtitlesApiKey: String
-        get() = sp.getString(K_OS_KEY, "")?.ifBlank { com.brouken.player.BuildConfig.OPENSUBTITLES_API_KEY } ?: com.brouken.player.BuildConfig.OPENSUBTITLES_API_KEY
-        set(v) = sp.edit().putString(K_OS_KEY, v.trim()).apply()
 
     var converterPreset: String
         get() = sp.getString(K_CONV_PRESET, "SMALLER_720") ?: "SMALLER_720"
@@ -185,7 +181,7 @@ class LucentPrefs(context: Context) {
         sp.edit().putString(K_ORIENTATION_LOCKS, lines.joinToString("\n")).apply()
     }
 
-    // ---- Revenue (owner-configured; test units until real IDs are pasted) ----
+    // ---- Revenue (IDs configured via GitHub secrets at build time only) ----
     var adsEnabled: Boolean
         get() = sp.getBoolean(K_ADS_ENABLED, true)
         set(v) = sp.edit().putBoolean(K_ADS_ENABLED, v).apply()
@@ -198,27 +194,7 @@ class LucentPrefs(context: Context) {
         get() = sp.getBoolean(K_ADS_INTERSTITIAL, true)
         set(v) = sp.edit().putBoolean(K_ADS_INTERSTITIAL, v).apply()
 
-    /** Owner's AdMob IDs; blank = Google test units (no earnings, clearly labelled). */
-    var admobAppId: String
-        get() = sp.getString(K_ADMOB_APP, "") ?: ""
-        set(v) = sp.edit().putString(K_ADMOB_APP, v.trim()).apply()
 
-    var admobBannerUnit: String
-        get() = sp.getString(K_ADMOB_BANNER, "") ?: ""
-        set(v) = sp.edit().putString(K_ADMOB_BANNER, v.trim()).apply()
-
-    var admobInterstitialUnit: String
-        get() = sp.getString(K_ADMOB_INTERSTITIAL, "") ?: ""
-        set(v) = sp.edit().putString(K_ADMOB_INTERSTITIAL, v.trim()).apply()
-
-    var admobRewardedUnit: String
-        get() = sp.getString(K_ADMOB_REWARDED, "") ?: ""
-        set(v) = sp.edit().putString(K_ADMOB_REWARDED, v.trim()).apply()
-
-    /** Play Billing one-time product ID for remove-ads/support. */
-    var premiumProductId: String
-        get() = sp.getString(K_PREMIUM_PRODUCT, "lucent_premium") ?: "lucent_premium"
-        set(v) = sp.edit().putString(K_PREMIUM_PRODUCT, v.trim().ifBlank { "lucent_premium" }).apply()
 
     /** Set only from a verified Play purchase (or restore). Removes ads. */
     var premiumOwned: Boolean
@@ -284,7 +260,6 @@ class LucentPrefs(context: Context) {
         private const val K_SUB_BG = "lucent_sub_background"
         private const val K_SUB_PAD = "lucent_sub_padding"
         private const val K_SUB_OFFSET = "lucent_sub_offset_ms"
-        private const val K_OS_KEY = "lucent_opensubtitles_key"
         private const val K_CONV_PRESET = "lucent_converter_preset"
         private const val K_SORT = "lucent_library_sort"
         private const val K_GRID = "lucent_library_grid"
@@ -303,11 +278,6 @@ class LucentPrefs(context: Context) {
         private const val K_ADS_ENABLED = "lucent_ads_enabled"
         private const val K_ADS_BANNER = "lucent_ads_banner"
         private const val K_ADS_INTERSTITIAL = "lucent_ads_interstitial"
-        private const val K_ADMOB_APP = "lucent_admob_app_id"
-        private const val K_ADMOB_BANNER = "lucent_admob_banner_unit"
-        private const val K_ADMOB_INTERSTITIAL = "lucent_admob_interstitial_unit"
-        private const val K_ADMOB_REWARDED = "lucent_admob_rewarded_unit"
-        private const val K_PREMIUM_PRODUCT = "lucent_premium_product_id"
         private const val K_PREMIUM_OWNED = "lucent_premium_owned"
         private const val K_ADS_LAST_INTERSTITIAL = "lucent_ads_last_interstitial_ms"
         private const val K_VAULT_AUTOLOCK = "lucent_vault_autolock_minutes"

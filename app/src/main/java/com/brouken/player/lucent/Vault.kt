@@ -237,6 +237,53 @@ object VaultSession {
     fun keyOrNull(): ByteArray? = masterKey?.copyOf()
 }
 
+
+/**
+ * Master-key wrapping with the Android Keystore key (v0.203 fix).
+ *
+ * Android Keystore AES-GCM keys require randomized encryption by default:
+ * initialising an ENCRYPT cipher with a caller-provided IV throws
+ * "Caller-provided IV not permitted" — that was the v0.202 unlock error
+ * after fingerprint. The cipher must generate its own IV; we store that
+ * generated IV in front of the wrapped key and supply it only on decrypt.
+ */
+object VaultWrapLogic {
+    const val IV_BYTES = 12
+
+    /** Wrap [master] with [wrapKey]; layout: [generated IV][ciphertext+tag]. */
+    fun wrap(wrapKey: SecretKey, master: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        // No IV parameter spec: Keystore generates the IV (required).
+        cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
+        val iv = cipher.iv ?: throw IllegalStateException("Could not secure the vault key")
+        require(iv.size == IV_BYTES) { "Could not secure the vault key" }
+        return iv + cipher.doFinal(master)
+    }
+
+    fun unwrap(wrapKey: SecretKey, blob: ByteArray): ByteArray {
+        require(blob.size > IV_BYTES) { "Vault key data is damaged" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE, wrapKey,
+            GCMParameterSpec(128, blob.copyOfRange(0, IV_BYTES)),
+        )
+        return cipher.doFinal(blob.copyOfRange(IV_BYTES, blob.size))
+    }
+
+    enum class Recovery { CREATE_FRESH, RESET_EMPTY, KEEP_AND_REPORT }
+
+    /**
+     * What to do when the wrapped key is missing/unreadable. A half-finished
+     * first setup (no videos stored yet) resets cleanly; a vault that holds
+     * videos is never silently destroyed.
+     */
+    fun recovery(hasWrappedKey: Boolean, unwrapFailed: Boolean, storedItemCount: Int): Recovery = when {
+        !hasWrappedKey && storedItemCount == 0 -> Recovery.CREATE_FRESH
+        unwrapFailed && storedItemCount == 0 -> Recovery.RESET_EMPTY
+        else -> Recovery.KEEP_AND_REPORT
+    }
+}
+
 class VaultStore(private val context: Context) {
     private val dir: File get() = File(context.filesDir, "vault").apply { mkdirs() }
     private val indexFile: File get() = File(dir, "index.lvlt")
@@ -256,23 +303,50 @@ class VaultStore(private val context: Context) {
             "The Private Vault needs Android 6 or newer for its encryption keys"
         }
         val keystoreKey = keystoreKey()
+        val storedItems = storedItemCount()
         if (!wrappedKeyFile.exists()) {
-            val master = VaultCrypto.newMasterKey()
-            val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, keystoreKey, GCMParameterSpec(128, iv))
-            wrappedKeyFile.writeBytes(iv + cipher.doFinal(master))
-            saveIndex(master, emptyList())
-            return master
+            check(
+                VaultWrapLogic.recovery(false, false, storedItems) ==
+                    VaultWrapLogic.Recovery.CREATE_FRESH
+            ) { "Your vault needs attention before it can open. Your videos have not been deleted." }
+            return createVault(keystoreKey)
         }
-        val blob = wrappedKeyFile.readBytes()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE, keystoreKey,
-            GCMParameterSpec(128, blob.copyOfRange(0, 12)),
-        )
-        return cipher.doFinal(blob.copyOfRange(12, blob.size))
+        return try {
+            VaultWrapLogic.unwrap(keystoreKey, wrappedKeyFile.readBytes())
+        } catch (t: Throwable) {
+            // v0.202 could leave a half-finished setup behind. With no videos
+            // stored it is safe to start the vault cleanly; with videos stored
+            // we keep everything and say so plainly instead of destroying data.
+            if (VaultWrapLogic.recovery(true, true, storedItems) ==
+                VaultWrapLogic.Recovery.RESET_EMPTY
+            ) {
+                wrappedKeyFile.delete()
+                indexFile.delete()
+                File(dir, "index.tmp").delete()
+                createVault(keystoreKey)
+            } else {
+                throw IllegalStateException(
+                    "Lucent could not open your vault. Your videos have not been " +
+                        "deleted — try again, and make sure your screen lock has not changed."
+                )
+            }
+        }
     }
+
+    private fun createVault(keystoreKey: SecretKey): ByteArray {
+        val master = VaultCrypto.newMasterKey()
+        val tmp = File(dir, "master.tmp")
+        tmp.writeBytes(VaultWrapLogic.wrap(keystoreKey, master))
+        if (!tmp.renameTo(wrappedKeyFile)) {
+            wrappedKeyFile.writeBytes(tmp.readBytes()); tmp.delete()
+        }
+        saveIndex(master, emptyList())
+        return master
+    }
+
+    /** Encrypted video files actually stored (excludes the index). */
+    fun storedItemCount(): Int =
+        dir.listFiles()?.count { it.name.endsWith(".lvlt") && it.name != indexFile.name } ?: 0
 
     @android.annotation.SuppressLint("NewApi")
     private fun keystoreKey(): SecretKey {

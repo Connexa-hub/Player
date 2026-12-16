@@ -14,10 +14,12 @@ fake earnings, no house ads pretending to pay.
 - **Rewarded** — only when the user explicitly taps "Watch a rewarded ad" on the
   Premium/support screen. Nothing is locked behind it.
 - **Consent** — Google UMP runs before any ad request; EEA/UK users get the
-  consent form, and Settings → Revenue → Privacy options reopens it when required.
+  consent form, and Settings → Privacy → Ad privacy choices reopens it when required.
 - **Premium** removes banner + interstitial ads.
 
-All of it is toggleable in Settings → Revenue.
+Ads are toggleable in Settings → Premium. AdMob IDs themselves are
+configured only via GitHub secrets at build time (docs/GITHUB_SECRETS.md) —
+there are no ID fields in the app.
 
 ## Owner steps to start earning (AdMob)
 
@@ -27,7 +29,7 @@ All of it is toggleable in Settings → Revenue.
    (`ca-app-pub-…~…`) and each unit ID (`ca-app-pub-…/…`).
 3. In AdMob → Privacy & messaging, create the consent message for EEA/UK (and
    US states if you want) so UMP can show it.
-4. Paste the three unit IDs in Lucent **Settings → Revenue** for immediate use,
+4. Add the IDs as GitHub secrets (docs/GITHUB_SECRETS.md) so the official build carries them.
    and for the Play release build pass all four IDs at build time so the manifest
    app ID is yours:
 
@@ -45,14 +47,14 @@ All of it is toggleable in Settings → Revenue.
    shared with Google for ads, encrypted in transit. Publish a privacy policy that
    names Google AdMob. Add `app-ads.txt` on your developer website.
 6. Never click your own live ads — AdMob bans accounts for invalid traffic. Keep
-   test units on your own phone (Settings → Revenue blank = test ads).
+   test units on your own phone (builds without the secrets = test ads).
 
 ## Owner steps for Premium (Play Billing)
 
 1. Create the app in Play Console (`com.lucent.player`), upload a build to at
    least internal testing.
 2. Monetise → Products → In-app products: create a one-time product with ID
-   **`lucent_premium`** (or change it in Settings → Revenue), set a price, activate.
+   **`lucent_premium`** (or set `PREMIUM_PRODUCT_ID` in GitHub secrets), set a price, activate.
 3. Add yourself as a licence tester to test purchases without real charges.
 4. Until then the Premium screen honestly says it isn't available yet — the buy
    button only activates when Play returns the real product and price.

@@ -104,7 +104,6 @@ fun SettingsScreen(
     var subScale by remember { mutableFloatStateOf(prefs.subtitleScale) }
     var subBg by remember { mutableStateOf(prefs.subtitleBackground) }
     var subPad by remember { mutableFloatStateOf(prefs.subtitleBottomPadding) }
-    var osKey by remember { mutableStateOf(prefs.openSubtitlesApiKey) }
     val legacyPrefs = remember { Prefs(context) }
     var composeControls by remember { mutableStateOf(legacyPrefs.useComposeControls) }
     var autoPip by remember { mutableStateOf(legacyPrefs.autoPiP) }
@@ -116,11 +115,6 @@ fun SettingsScreen(
     var adsEnabled by remember { mutableStateOf(prefs.adsEnabled) }
     var bannerAds by remember { mutableStateOf(prefs.bannerAdsEnabled) }
     var interstitialAds by remember { mutableStateOf(prefs.interstitialAdsEnabled) }
-    var admobAppId by remember { mutableStateOf(prefs.admobAppId) }
-    var admobBanner by remember { mutableStateOf(prefs.admobBannerUnit) }
-    var admobInterstitial by remember { mutableStateOf(prefs.admobInterstitialUnit) }
-    var admobRewarded by remember { mutableStateOf(prefs.admobRewardedUnit) }
-    var premiumProduct by remember { mutableStateOf(prefs.premiumProductId) }
     var showPremium by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -224,12 +218,6 @@ fun SettingsScreen(
                     legacyPrefs.setUseComposeControlsExplicit(v)
                     Toast.makeText(context, "Applies next time a video opens", Toast.LENGTH_SHORT).show()
                 }
-                SettingRow(Icons.Filled.Tune, "Tools row under seekbar",
-                    when (prefs.toolsVisibilityMode) {
-                        ToolsVisibilityMode.AUTO_HIDE -> "Hidden until you tap Tools — subtitles stay clear"
-                        ToolsVisibilityMode.ALWAYS_SHOW -> "Always shown"
-                        ToolsVisibilityMode.REMEMBER_LAST -> "Remembers your last choice"
-                    }) { sheet = "toolsmode" }
             }
             }
             if (tab == SettingsTab.PLAYBACK) {
@@ -341,30 +329,6 @@ fun SettingsScreen(
                         valueRange = 0.02f..0.4f)
                 }
                 SettingRow(Icons.Filled.Palette, "Subtitle colour") { sheet = "subcolor" }
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Key, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.size(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("OpenSubtitles key (free)", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                if (osKey.isBlank()) "Free from opensubtitles.com — enables online subtitle search"
-                                else "Online subtitle search is enabled",
-                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = osKey,
-                        onValueChange = { osKey = it; prefs.openSubtitlesApiKey = it },
-                        label = { Text("Paste your key") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
             }
             if (tab == SettingsTab.DOWNLOADS) {
@@ -411,9 +375,7 @@ fun SettingsScreen(
                     if (prefs.premiumOwned) "Active — ads removed, thank you"
                     else "Remove ads / support Lucent (Google Play)") { showPremium = true }
                 SettingSwitchRow(Icons.Filled.MonetizationOn, "Ads",
-                    if (AdsConfig.usingTestUnits(prefs))
-                        "Preview ads are showing — add your AdMob IDs below to start earning"
-                    else "Your AdMob units are active", adsEnabled) { v ->
+                    "Ads help keep Lucent free — Premium removes them", adsEnabled) { v ->
                     adsEnabled = v; prefs.adsEnabled = v
                 }
                 SettingSwitchRow(Icons.Filled.MonetizationOn, "Library banner",
@@ -423,40 +385,6 @@ fun SettingsScreen(
                 SettingSwitchRow(Icons.Filled.MonetizationOn, "Occasional full-screen ad",
                     "Only at natural breaks, max 3 per session, 3+ minutes apart", interstitialAds) { v ->
                     interstitialAds = v; prefs.interstitialAdsEnabled = v
-                }
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("Your AdMob IDs", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        "Create your app and ad units in AdMob, then paste the IDs here. " +
-                            "Until then Lucent shows preview ads. The step-by-step guide " +
-                            "is in the project docs: ADMOB_SETUP.",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(value = admobAppId,
-                        onValueChange = { admobAppId = it; prefs.admobAppId = it },
-                        label = { Text("AdMob app ID (ca-app-pub-…~…)") }, singleLine = true,
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = admobBanner,
-                        onValueChange = { admobBanner = it; prefs.admobBannerUnit = it },
-                        label = { Text("Banner unit ID") }, singleLine = true,
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = admobInterstitial,
-                        onValueChange = { admobInterstitial = it; prefs.admobInterstitialUnit = it },
-                        label = { Text("Interstitial unit ID") }, singleLine = true,
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = admobRewarded,
-                        onValueChange = { admobRewarded = it; prefs.admobRewardedUnit = it },
-                        label = { Text("Rewarded unit ID") }, singleLine = true,
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = premiumProduct,
-                        onValueChange = { premiumProduct = it; prefs.premiumProductId = it },
-                        label = { Text("Play Premium product ID") }, singleLine = true,
-                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
                 }
                 SettingRow(Icons.Filled.PrivacyTip, "Privacy options",
                     "Ad consent choices for your region") {
@@ -472,9 +400,9 @@ fun SettingsScreen(
                 }
                 SettingRow(Icons.Filled.Tune, "Advanced playback settings",
                     "Decoder choice, file access, frame-rate matching and more") { onOpenLegacySettings() }
-                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.202 · made for watching") {
+                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.203 · made for watching") {
                     Toast.makeText(context,
-                        "Lucent 0.202 — your videos, beautifully played.",
+                        "Lucent 0.203 — your videos, beautifully played.",
                         Toast.LENGTH_LONG).show()
                 }
                 Spacer(Modifier.height(40.dp))
@@ -495,21 +423,6 @@ fun SettingsScreen(
                     if (vaultAutoLock == minutes) "Current" else null) {
                     vaultAutoLock = minutes; prefs.vaultAutoLockMinutes = minutes; sheet = null
                 }
-            }
-        }
-        "toolsmode" -> LucentSheet(onDismiss = { sheet = null }) {
-            SheetHeader("Tools row under seekbar",
-                "Keep subtitles clear, or keep every tool one glance away")
-            ToolsVisibilityMode.entries.forEach { mode ->
-                SheetAction(
-                    Icons.Filled.Tune,
-                    when (mode) {
-                        ToolsVisibilityMode.AUTO_HIDE -> "Hide until tapped (recommended)"
-                        ToolsVisibilityMode.ALWAYS_SHOW -> "Always show"
-                        ToolsVisibilityMode.REMEMBER_LAST -> "Remember my last choice"
-                    },
-                    if (prefs.toolsVisibilityMode == mode) "Current" else null,
-                ) { prefs.toolsVisibilityMode = mode; sheet = null }
             }
         }
         "theme" -> LucentSheet(onDismiss = { sheet = null }) {
@@ -611,7 +524,6 @@ val SettingsSearchIndex: List<Pair<String, SettingsTab>> = listOf(
     "Theme" to SettingsTab.APPEARANCE,
     "Accent colour" to SettingsTab.APPEARANCE,
     "Player controls" to SettingsTab.APPEARANCE,
-    "Tools row" to SettingsTab.APPEARANCE,
     "Background play" to SettingsTab.PLAYBACK,
     "Picture-in-picture" to SettingsTab.PLAYBACK,
     "Mini-player" to SettingsTab.PLAYBACK,
@@ -634,7 +546,6 @@ val SettingsSearchIndex: List<Pair<String, SettingsTab>> = listOf(
     "Ad privacy choices" to SettingsTab.PRIVACY,
     "Lucent Premium" to SettingsTab.PREMIUM,
     "Ads" to SettingsTab.PREMIUM,
-    "AdMob IDs" to SettingsTab.PREMIUM,
     "Welcome tour" to SettingsTab.ADVANCED,
     "Advanced playback" to SettingsTab.ADVANCED,
     "About Lucent" to SettingsTab.ADVANCED,

@@ -168,7 +168,7 @@ inaccurate Data safety section is a common reason for rejection.
    be created until the app exists with a build.
 2. Go to **Monetise → Products → In-app products** → **Create product**.
 3. Product ID: **`lucent_premium`** (exactly — the app looks for this ID;
-   it can also be changed in Lucent Settings → Revenue, but keep them in
+   it is set via the PREMIUM_PRODUCT_ID GitHub secret; keep them in
    sync). One-time product, set your price, add a name/description like
    "Lucent Premium — removes banner and full-screen ads", then **Activate**.
 4. Add yourself under **Settings → Licence testing** so you can test-buy

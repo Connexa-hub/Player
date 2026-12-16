@@ -1,7 +1,9 @@
 # GitHub secrets — owner guide
 
 Lucent's release build needs a few private values: your AdMob IDs, your
-OpenSubtitles API key, and your release signing key. These must **never** be
+subtitle provider API keys, and your release signing key. Since v0.203 these
+live **only** here — there are no ID/key fields anywhere in the app's user
+interface; users never see or enter them. These must **never** be
 written into the code or committed to the repo. Instead they live in GitHub as
 **secrets** — encrypted values that only the build machine can read while a
 build is running. Nobody can view a secret after saving it, not even you; you
@@ -24,7 +26,9 @@ Spelling and capital letters matter. The build looks for these names:
 | `ADMOB_BANNER_UNIT` | Banner ad unit ID, looks like `ca-app-pub-1234567890123456/1234567890` (note the `/`) | AdMob → Apps → Lucent → Ad units |
 | `ADMOB_INTERSTITIAL_UNIT` | Interstitial (full-screen) ad unit ID, same `/` format | AdMob → Apps → Lucent → Ad units |
 | `ADMOB_REWARDED_UNIT` | Rewarded ad unit ID, same `/` format | AdMob → Apps → Lucent → Ad units |
-| `OPENSUBTITLES_API_KEY` | API key for online subtitle search | opensubtitles.com → your account → API consumers (create a consumer to get a key) |
+| `OPENSUBTITLES_API_KEYS` | OpenSubtitles API key(s) for online subtitle search. One key, or several separated by commas — Lucent rotates/fails over between them when a quota is hit | opensubtitles.com → sign up free → API consumers → create a consumer to get a key |
+| `SUBDL_API_KEYS` | SubDL API key(s), same comma-separated pool format. Second subtitle provider, used automatically when OpenSubtitles is busy/quota-limited (and vice versa) | subdl.com → create a free account → account panel → API key (free tier: 2,000 searches/day). Note: SubDL's terms require a **paid plan for commercial app use** — upgrade before the Play launch if you ship this key |
+| `PREMIUM_PRODUCT_ID` | (Optional) Google Play product ID for Lucent Premium. Defaults to `lucent_premium` if unset | Play Console → Lucent → Monetize → Products → In-app products |
 | `RELEASE_KEYSTORE_BASE64` | Your release signing keystore file, converted to text (base64) — see below | You create the keystore yourself (step 1 below) |
 | `RELEASE_KEYSTORE_PASSWORD` | Password of the keystore file | You choose it when creating the keystore |
 | `RELEASE_KEY_ALIAS` | The alias (name) of the key inside the keystore, e.g. `lucent` | You choose it when creating the keystore |
@@ -32,7 +36,22 @@ Spelling and capital letters matter. The build looks for these names:
 
 If a secret is missing, the build still runs but falls back to Google's
 **test ad units** (which earn nothing) and/or produces an unsigned file that
-Play will reject. So add all nine before a real release.
+Play will reject. So add the AdMob, subtitle and signing secrets before a real release
+(`PREMIUM_PRODUCT_ID` only if you change the default).
+
+### Subtitle keys, quotas and failover
+
+Online subtitle search uses two providers so one daily limit never kills the
+feature: **OpenSubtitles** (free account + API consumer key; downloads are
+quota-limited per day) and **SubDL** (free account-panel key, 2,000
+searches/day on the free tier). Put one or more keys per provider in the
+secrets above, separated by commas. Lucent tries providers/keys in turn,
+fails over automatically on quota/rate-limit responses, and caches search
+results and downloaded subtitles on the phone so repeat lookups use no quota
+at all. Use only keys from accounts you own and respect each provider's
+terms — for a commercial Play release, check OpenSubtitles' professional
+packages and SubDL's paid API plan, which are the tiers meant for apps
+serving many users.
 
 ## Step 1 — Create your release keystore (once, keep it forever)
 
@@ -175,7 +194,9 @@ jobs:
           ADMOB_BANNER_UNIT: ${{ secrets.ADMOB_BANNER_UNIT }}
           ADMOB_INTERSTITIAL_UNIT: ${{ secrets.ADMOB_INTERSTITIAL_UNIT }}
           ADMOB_REWARDED_UNIT: ${{ secrets.ADMOB_REWARDED_UNIT }}
-          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+          OPENSUBTITLES_API_KEYS: ${{ secrets.OPENSUBTITLES_API_KEYS }}
+          SUBDL_API_KEYS: ${{ secrets.SUBDL_API_KEYS }}
+          PREMIUM_PRODUCT_ID: ${{ secrets.PREMIUM_PRODUCT_ID }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}

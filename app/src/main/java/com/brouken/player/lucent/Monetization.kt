@@ -65,23 +65,25 @@ import com.google.android.ump.UserMessagingPlatform
  * Revenue, honestly wired (v0.201):
  * - AdMob banner in the library (never over video/subtitles), interstitial only at
  *   natural breaks with hard frequency caps, rewarded only when the user opts in.
- * - Until the owner pastes real AdMob IDs (Settings → Revenue, or build properties
- *   documented in docs/MONETIZATION.md) Google TEST units are used and labelled —
- *   test ads earn nothing and never pretend to.
+ * - AdMob IDs come only from GitHub secrets at build time (no in-app fields);
+ *   without them Google preview units are used and earn nothing.
  * - Lucent Premium is a real Play Billing one-time product; before the Play listing
  *   and product exist it says so plainly instead of faking a purchase.
  * - UMP consent runs before any ad request; no ads during onboarding.
  */
+/**
+ * Ad configuration comes only from build-time GitHub secrets (v0.203) —
+ * there are no admin ID fields anywhere in the user interface. Without
+ * secrets the build falls back to Google preview units, which earn nothing.
+ */
 object AdsConfig {
-    fun appId(prefs: LucentPrefs): String =
-        prefs.admobAppId.ifBlank { BuildConfig.ADMOB_APP_ID }
-    fun bannerUnit(prefs: LucentPrefs): String =
-        prefs.admobBannerUnit.ifBlank { BuildConfig.ADMOB_BANNER_UNIT }
-    fun interstitialUnit(prefs: LucentPrefs): String =
-        prefs.admobInterstitialUnit.ifBlank { BuildConfig.ADMOB_INTERSTITIAL_UNIT }
-    fun rewardedUnit(prefs: LucentPrefs): String =
-        prefs.admobRewardedUnit.ifBlank { BuildConfig.ADMOB_REWARDED_UNIT }
+    fun appId(prefs: LucentPrefs): String = BuildConfig.ADMOB_APP_ID
+    fun bannerUnit(prefs: LucentPrefs): String = BuildConfig.ADMOB_BANNER_UNIT
+    fun interstitialUnit(prefs: LucentPrefs): String = BuildConfig.ADMOB_INTERSTITIAL_UNIT
+    fun rewardedUnit(prefs: LucentPrefs): String = BuildConfig.ADMOB_REWARDED_UNIT
     fun usingTestUnits(prefs: LucentPrefs): Boolean = AdsLogic.isTestUnit(bannerUnit(prefs))
+    /** Play product ID, also build-time configured. */
+    val premiumProductId: String get() = BuildConfig.PREMIUM_PRODUCT_ID
 }
 
 object AdsSession {
@@ -206,7 +208,7 @@ object AdsManager {
     }
 }
 
-/** Library banner. Never over video or subtitles; labelled, test units called out. */
+/** Library banner. Never over video or subtitles; always labelled as an ad. */
 @Composable
 fun LibraryBannerAd(prefs: LucentPrefs, onboarding: Boolean = false) {
     if (!AdsLogic.canShowBanner(prefs.adsEnabled && prefs.bannerAdsEnabled, prefs.premiumOwned, onboarding)) return
@@ -234,11 +236,6 @@ fun LibraryBannerAd(prefs: LucentPrefs, onboarding: Boolean = false) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Ad", fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (AdsLogic.isTestUnit(unit)) {
-                Spacer(Modifier.width(6.dp))
-                Text("· preview ad — add your AdMob IDs in Settings → Premium to earn",
-                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
         Box(Modifier.fillMaxWidth().height(62.dp), contentAlignment = Alignment.Center) {
             AndroidView(factory = { adView })
@@ -289,7 +286,7 @@ class PremiumBilling(private val context: Context, private val prefs: LucentPref
         val params = QueryProductDetailsParams.newBuilder().setProductList(
             listOf(
                 QueryProductDetailsParams.Product.newBuilder()
-                    .setProductId(prefs.premiumProductId)
+                    .setProductId(AdsConfig.premiumProductId)
                     .setProductType(BillingClient.ProductType.INAPP)
                     .build()
             )
@@ -303,8 +300,7 @@ class PremiumBilling(private val context: Context, private val prefs: LucentPref
                 prefs.premiumOwned -> "Premium is active — thank you for supporting Lucent."
                 details != null -> "One-time purchase through Google Play. Removes ads."
                 result.responseCode == BillingClient.BillingResponseCode.OK ->
-                    "Premium isn't available until Lucent is listed on Google Play and the " +
-                        "\"${prefs.premiumProductId}\" product is created and activated there."
+                    "Premium will be available once Lucent is on Google Play."
                 else -> "Couldn't reach Google Play product info right now."
             }
         }
@@ -322,7 +318,7 @@ class PremiumBilling(private val context: Context, private val prefs: LucentPref
     }
 
     private fun handlePurchase(purchase: Purchase) {
-        if (prefs.premiumProductId !in purchase.products) return
+        if (AdsConfig.premiumProductId !in purchase.products) return
         if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
             prefs.premiumOwned = true
             statusMessage = "Premium is active — thank you for supporting Lucent."

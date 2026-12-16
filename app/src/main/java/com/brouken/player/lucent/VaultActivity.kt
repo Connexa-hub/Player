@@ -238,7 +238,8 @@ private fun VaultScreen(
                                     VaultSession.unlock(key)
                                     unlocked = true
                                 }.onFailure {
-                                    message = "Could not open the vault: ${it.message}"
+                                    message = it.message?.takeIf { m -> m.startsWith("Lucent could not") || m.startsWith("Your vault") }
+                                            ?: "Lucent could not open your vault. Please try again."
                                 }
                             }
                         } else if (error != null) {
@@ -322,7 +323,7 @@ private fun VaultScreen(
                                 Toast.makeText(context, "Restored to Movies/Lucent", Toast.LENGTH_SHORT).show()
                                 refresh()
                             }.onFailure {
-                                Toast.makeText(context, "Restore failed: ${it.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "That video could not be restored. It is still safe in your vault.", Toast.LENGTH_LONG).show()
                             }
                             busy = false
                         }
@@ -371,7 +372,7 @@ private fun VaultScreen(
                             Toast.makeText(context, "Added to vault", Toast.LENGTH_SHORT).show()
                             refresh()
                         }.onFailure {
-                            Toast.makeText(context, "Could not add: ${it.message}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "That video could not be added to the vault.", Toast.LENGTH_LONG).show()
                         }
                         busy = false
                     }

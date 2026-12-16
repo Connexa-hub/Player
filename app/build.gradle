@@ -14,7 +14,7 @@ android {
         applicationId "com.lucent.player"
         minSdkVersion 21
         targetSdkVersion 36
-        versionCode 202
+        versionCode 203
         versionName "0.${versionCode}"
         archivesBaseName = "Lucent.v${versionName}"
         // Secrets come from GitHub Actions secrets (env vars) or -P properties,
@@ -28,12 +28,19 @@ android {
         def admobBanner = secret("admobBannerUnit", "ADMOB_BANNER_UNIT", "ca-app-pub-3940256099942544/6300978111")
         def admobInterstitial = secret("admobInterstitialUnit", "ADMOB_INTERSTITIAL_UNIT", "ca-app-pub-3940256099942544/1033173712")
         def admobRewarded = secret("admobRewardedUnit", "ADMOB_REWARDED_UNIT", "ca-app-pub-3940256099942544/5224354917")
-        def openSubtitlesKey = secret("openSubtitlesApiKey", "OPENSUBTITLES_API_KEY", "")
+        // Subtitle provider key pools: comma-separated keys from GitHub secrets,
+        // rotated with failover in-app (docs/GITHUB_SECRETS.md). Never in the UI.
+        def openSubtitlesKeys = secret("openSubtitlesApiKeys", "OPENSUBTITLES_API_KEYS",
+            secret("openSubtitlesApiKey", "OPENSUBTITLES_API_KEY", ""))
+        def subDlKeys = secret("subDlApiKeys", "SUBDL_API_KEYS", "")
+        def premiumProductId = secret("premiumProductId", "PREMIUM_PRODUCT_ID", "lucent_premium")
         buildConfigField "String", "ADMOB_APP_ID", "\"${admobAppId}\""
         buildConfigField "String", "ADMOB_BANNER_UNIT", "\"${admobBanner}\""
         buildConfigField "String", "ADMOB_INTERSTITIAL_UNIT", "\"${admobInterstitial}\""
         buildConfigField "String", "ADMOB_REWARDED_UNIT", "\"${admobRewarded}\""
-        buildConfigField "String", "OPENSUBTITLES_API_KEY", "\"${openSubtitlesKey}\""
+        buildConfigField "String", "OPENSUBTITLES_API_KEYS", "\"${openSubtitlesKeys}\""
+        buildConfigField "String", "SUBDL_API_KEYS", "\"${subDlKeys}\""
+        buildConfigField "String", "PREMIUM_PRODUCT_ID", "\"${premiumProductId}\""
         manifestPlaceholders = [admobAppId: admobAppId]
         if (abiFilter) {
             def abiCodeMap = ["x86": 1, "x86_64": 2, "armeabi-v7a": 3, "arm64-v8a": 4]

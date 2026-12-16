@@ -62,14 +62,50 @@ class VaultAndLayoutTest {
         assertTrue(VaultIndexLogic.shouldLock(1_000L, 1_000L + 5 * 60_000L, 5))
     }
 
-    @Test fun toolsToggleNeverMovesSeekbar() {
+    @Test fun toolsAlwaysVisibleWithControlsAnchoredAtBottom() {
+        // v0.203: no collapsed tools state, no reserved empty slot — the
+        // bottom stack is compact and pinned to the true bottom.
+        assertTrue(ToolsLayoutLogic.toolsVisible(controlsVisible = true, locked = false))
+        assertFalse(ToolsLayoutLogic.toolsVisible(controlsVisible = false, locked = false))
+        assertFalse(ToolsLayoutLogic.toolsVisible(controlsVisible = true, locked = true))
+        assertEquals(120, ToolsLayoutLogic.bottomBarHeightDp())
+        assertEquals(92, ToolsLayoutLogic.seekbarBottomOffsetDp())
+        // Subtitles lift clear of the stack only while controls are up.
+        assertEquals(0.20f, ToolsLayoutLogic.subtitleBottomPaddingFraction(true, 0.08f), 0.001f)
+        assertEquals(0.30f, ToolsLayoutLogic.subtitleBottomPaddingFraction(true, 0.30f), 0.001f)
+        assertEquals(0.08f, ToolsLayoutLogic.subtitleBottomPaddingFraction(false, 0.08f), 0.001f)
+    }
+
+    @Test fun vaultWrapUsesGeneratedIvAndRoundTrips() {
+        // Regression for "Caller-provided IV not permitted": wrap must let the
+        // cipher generate the IV and store it in front of the wrapped key.
+        val wrapKey = javax.crypto.spec.SecretKeySpec(VaultCrypto.newMasterKey(), "AES")
+        val master = VaultCrypto.newMasterKey()
+        val blob = VaultWrapLogic.wrap(wrapKey, master)
+        assertEquals(VaultWrapLogic.IV_BYTES + master.size + 16, blob.size)
+        assertArrayEquals(master, VaultWrapLogic.unwrap(wrapKey, blob))
+        // Two wraps of the same key differ (random generated IV each time).
+        assertFalse(blob.contentEquals(VaultWrapLogic.wrap(wrapKey, master)))
+    }
+
+    @Test fun vaultPartialStateRecovery() {
+        // Half-finished v0.202 setup with no videos: reset cleanly.
         assertEquals(
-            ToolsLayoutLogic.seekbarBottomOffsetDp(toolsExpanded = false),
-            ToolsLayoutLogic.seekbarBottomOffsetDp(toolsExpanded = true),
+            VaultWrapLogic.Recovery.CREATE_FRESH,
+            VaultWrapLogic.recovery(hasWrappedKey = false, unwrapFailed = false, storedItemCount = 0),
         )
         assertEquals(
-            ToolsLayoutLogic.bottomBarHeightDp(false),
-            ToolsLayoutLogic.bottomBarHeightDp(true),
+            VaultWrapLogic.Recovery.RESET_EMPTY,
+            VaultWrapLogic.recovery(hasWrappedKey = true, unwrapFailed = true, storedItemCount = 0),
+        )
+        // Videos stored: never silently destroy.
+        assertEquals(
+            VaultWrapLogic.Recovery.KEEP_AND_REPORT,
+            VaultWrapLogic.recovery(hasWrappedKey = true, unwrapFailed = true, storedItemCount = 3),
+        )
+        assertEquals(
+            VaultWrapLogic.Recovery.KEEP_AND_REPORT,
+            VaultWrapLogic.recovery(hasWrappedKey = false, unwrapFailed = false, storedItemCount = 1),
         )
     }
 

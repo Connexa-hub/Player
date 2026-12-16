@@ -375,8 +375,8 @@ fun DetailsSheet(item: VideoItem, onDismiss: () -> Unit) {
 }
 
 /**
- * Subtitle lookup sheet: online search (OpenSubtitles, needs the user's free API key —
- * explained honestly when missing) + local file attach.
+ * Subtitle lookup sheet: online search across providers (keys are built in
+ * via GitHub secrets, never entered by users) + local file attach.
  */
 @Composable
 fun SubtitlesSheet(
@@ -384,7 +384,6 @@ fun SubtitlesSheet(
     prefs: LucentPrefs,
     onDismiss: () -> Unit,
     onAttachLocal: () -> Unit,
-    onOpenSettings: () -> Unit,
     onDownloaded: (File) -> Unit,
 ) {
     val context = LocalContext.current
@@ -393,7 +392,7 @@ fun SubtitlesSheet(
     var results by remember { mutableStateOf<List<SubtitleResult>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val configured = OpenSubtitlesProvider.isConfigured(prefs)
+    val configured = SubtitleService.isConfigured()
     val languages = listOf("en" to "English", "es" to "Spanish", "fr" to "French", "pt" to "Portuguese",
         "ar" to "Arabic", "hi" to "Hindi", "de" to "German", "it" to "Italian")
 
@@ -436,16 +435,14 @@ fun SubtitlesSheet(
         Spacer(Modifier.height(16.dp))
         if (!configured) {
             Text(
-                "Online subtitle search uses OpenSubtitles, which needs a free key. " +
-                    "Add yours once in Settings → Subtitles and search works right here. " +
-                    "You can always attach a subtitle file from your phone.",
+                "Online subtitle search is not available in this build yet. " +
+                    "You can attach a subtitle file from your phone instead.",
                 fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 22.dp),
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Add free key", Icons.Filled.Subtitles) { onOpenSettings() }
-                PillButton("Attach file", Icons.Filled.Folder, filled = false) { onAttachLocal() }
+                PillButton("Attach file", Icons.Filled.Folder) { onAttachLocal() }
             }
         } else {
             Row(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -454,8 +451,8 @@ fun SubtitlesSheet(
                         busy = true; error = null
                         scope.launch {
                             runCatching {
-                                OpenSubtitlesProvider.search(
-                                    prefs, SubtitleLogic.cleanQuery(videoTitle), language, null,
+                                SubtitleService.search(
+                                    context, SubtitleLogic.cleanQuery(videoTitle), language, null,
                                 )
                             }.onSuccess { results = it }
                                 .onFailure { error = it.message }
@@ -469,7 +466,7 @@ fun SubtitlesSheet(
                 Row(Modifier.padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text("Searching OpenSubtitles…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Searching for subtitles…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             error?.let {
@@ -490,7 +487,7 @@ fun SubtitlesSheet(
                                     runCatching {
                                         val dir = File(LibraryRepository.lucentMediaDir(context), "Subtitles")
                                             .apply { mkdirs() }
-                                        OpenSubtitlesProvider.download(prefs, result, dir)
+                                        SubtitleService.download(context, result, dir)
                                     }.onSuccess { onDownloaded(it) }
                                         .onFailure {
                                             Toast.makeText(context, it.message ?: "Download failed", Toast.LENGTH_LONG).show()
@@ -505,7 +502,10 @@ fun SubtitlesSheet(
                             Column(Modifier.weight(1f)) {
                                 Text(result.fileName, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("${result.language.uppercase()} · ${result.downloads} downloads · ★ ${"%.1f".format(result.rating)}",
+                                Text(
+                                    result.language.uppercase() + " · " + result.provider +
+                                        if (result.downloads > 0) " · ${result.downloads} downloads" else "",
+
                                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Icon(Icons.Filled.Download, contentDescription = "Download subtitle")

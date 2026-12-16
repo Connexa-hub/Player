@@ -120,7 +120,7 @@ object AdsLogic {
     fun canShowBanner(adsEnabled: Boolean, premium: Boolean, onboarding: Boolean): Boolean =
         adsEnabled && !premium && !onboarding
 
-    /** Google's public test units — used until the owner pastes real AdMob IDs. */
+    /** Google's public preview units — used until real IDs arrive via GitHub secrets. */
     const val TEST_APP_ID = "ca-app-pub-3940256099942544~3347511713"
     const val TEST_BANNER_UNIT = "ca-app-pub-3940256099942544/6300978111"
     const val TEST_INTERSTITIAL_UNIT = "ca-app-pub-3940256099942544/1033173712"
@@ -227,25 +227,35 @@ object AudioBoostLogic {
 }
 
 /**
- * Anchored player bottom layout (v0.202): the tools chip row lives in a
- * reserved slot of fixed height BELOW the seekbar/time/handle, so expanding
- * or collapsing tools can never move the seekbar (v0.201 reflowed it to
- * mid-screen). Total bottom-bar height is identical in both states and the
- * reserved slot is transparent when collapsed, so subtitles above the
- * seekbar stay clear either way.
+ * Anchored player bottom layout (v0.203): one bottom stack — seekbar, times,
+ * tools chips — pinned to the true bottom of the screen (above the navigation
+ * inset). Tools are always visible whenever the controls are shown (Akinade's
+ * v0.202 screenshot ask); there is no collapsed state and no reserved empty
+ * slot, which is what left dead space below the tools and pushed the seekbar
+ * to mid-screen in landscape. Hiding controls hides the whole stack.
  */
 object ToolsLayoutLogic {
-    const val TOOLS_SLOT_HEIGHT_DP = 52
-    /** Bottom-bar content height excluding system insets; same expanded or not. */
-    fun bottomBarHeightDp(toolsExpanded: Boolean): Int =
-        SEEKBAR_DP + TIME_ROW_DP + HANDLE_ROW_DP + TOOLS_SLOT_HEIGHT_DP + PADDING_DP
-    const val SEEKBAR_DP = 48
+    const val SEEKBAR_DP = 44
     const val TIME_ROW_DP = 20
-    const val HANDLE_ROW_DP = 32
-    const val PADDING_DP = 28
-    /** Seekbar distance from the bottom edge; invariant to tools state. */
-    fun seekbarBottomOffsetDp(toolsExpanded: Boolean): Int =
-        bottomBarHeightDp(toolsExpanded) - SEEKBAR_DP
+    const val TOOLS_ROW_DP = 40
+    const val TOP_PADDING_DP = 6
+    const val BOTTOM_PADDING_DP = 10
+    /** Bottom-stack content height excluding system insets. */
+    fun bottomBarHeightDp(): Int =
+        TOP_PADDING_DP + SEEKBAR_DP + TIME_ROW_DP + TOOLS_ROW_DP + BOTTOM_PADDING_DP
+    /** Seekbar centre distance from the bottom edge; fixed in every state. */
+    fun seekbarBottomOffsetDp(): Int =
+        BOTTOM_PADDING_DP + TOOLS_ROW_DP + TIME_ROW_DP + SEEKBAR_DP / 2
+    /** Tools show exactly when controls show — never a separate toggle. */
+    fun toolsVisible(controlsVisible: Boolean, locked: Boolean): Boolean =
+        controlsVisible && !locked
+    /**
+     * Subtitle bottom padding (fraction of screen height): lifted clear of
+     * the bottom stack while controls are up, back to the user's position
+     * setting when they hide.
+     */
+    fun subtitleBottomPaddingFraction(controlsVisible: Boolean, userFraction: Float): Float =
+        if (controlsVisible) maxOf(userFraction, 0.20f) else userFraction
 }
 
 /**
