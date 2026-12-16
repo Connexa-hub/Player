@@ -21,11 +21,10 @@
 
 ## What deliberately did NOT change, and why
 
-- **`applicationId` stays `com.brouken.player`.** This is the app's actual identity as far as
-  Android, the Play Store, and every existing install are concerned. Changing it would make this
-  register as a *different app* — existing users would not get an update, they'd need to
-  install a second, separate app alongside (or instead of) the original. That's a real
-  business/distribution decision, not a branding one, and not mine to make unilaterally.
+- **`applicationId` is `com.lucent.player`** (changed from upstream's `com.brouken.player`),
+  so Lucent installs as its own app, separate from Just Player. The internal namespace/package
+  remains `com.brouken.player`; only the install identity changed. Note this means Lucent does
+  not receive updates through Just Player's store listings.
 - **README badges** (GitHub releases, Google Play, F-Droid, Weblate, subreddit) still point to
   the **upstream** `moneytoo/Player` project's actual accounts — its Play Store listing, its
   F-Droid page, its subreddit. They're accurate *as descriptions of the upstream project this is

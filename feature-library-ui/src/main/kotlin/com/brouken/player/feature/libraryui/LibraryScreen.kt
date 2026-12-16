@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -101,21 +102,21 @@ private fun LibraryRow(
                 Text(
                     text = item.title,
                     style = PlayerTypography.title,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         imageVector = if (item.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         contentDescription = if (item.isFavorite) "Remove from favorites" else "Add to favorites",
-                        tint = if (item.isFavorite) PlayerColors.AccentViolet else PlayerColors.Neutral80,
+                        tint = if (item.isFavorite) PlayerColors.AccentViolet else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Text(
                 text = item.subtitle,
                 style = PlayerTypography.body,
-                color = PlayerColors.Neutral80,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             item.watchedFraction?.let { fraction ->
                 LinearProgressIndicator(
@@ -125,7 +126,7 @@ private fun LibraryRow(
                         .padding(top = 8.dp)
                         .height(4.dp),
                     color = PlayerColors.AccentViolet,
-                    trackColor = PlayerColors.GlassFillDark,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
             }
         }
@@ -142,7 +143,7 @@ private fun EmptyState(tab: LibraryTab, modifier: Modifier = Modifier) {
                 LibraryTab.Favorites -> "No favorites yet"
             },
             style = PlayerTypography.body,
-            color = PlayerColors.Neutral80,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

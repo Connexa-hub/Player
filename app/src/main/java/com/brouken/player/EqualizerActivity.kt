@@ -2,6 +2,10 @@ package com.brouken.player
 
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +43,7 @@ class EqualizerActivity : AppCompatActivity() {
         )
 
         setContent {
-            PlayerTheme(mode = PlayerThemeMode.Dark) {
+            PlayerTheme(mode = PlayerThemeMode.System) {
                 var enabled by remember { mutableStateOf(prefs.equalizerEnabled) }
                 var gains by remember { mutableStateOf(prefs.equalizerBandGainsDb.toList()) }
 
@@ -56,6 +60,7 @@ class EqualizerActivity : AppCompatActivity() {
                 )
 
                 EqualizerScreen(
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     state = uiState,
                     presets = presets,
                     onEnabledChange = { newEnabled ->

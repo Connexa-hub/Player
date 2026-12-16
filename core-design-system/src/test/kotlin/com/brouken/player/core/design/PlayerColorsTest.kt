@@ -21,6 +21,13 @@ class PlayerColorsTest {
     }
 
     @Test
+    fun systemScheme_followsSystemDayNight() {
+        // System mode must be light by day and dark by night, never a fixed palette.
+        assertEquals(PlayerColors.Neutral95, systemColorScheme(isSystemDark = false).background)
+        assertEquals(PlayerColors.Neutral0, systemColorScheme(isSystemDark = true).background)
+    }
+
+    @Test
     fun accentGradient_usesTwoDistinctBrandColors() {
         assertNotEquals(PlayerColors.AccentViolet.toArgb(), PlayerColors.AccentCyan.toArgb())
     }

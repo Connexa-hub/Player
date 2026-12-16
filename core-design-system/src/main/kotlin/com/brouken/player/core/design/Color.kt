@@ -48,6 +48,8 @@ object PlayerColors {
 
 /** Which palette the user has selected — mirrors the brief's Light/Dark/AMOLED/Dynamic/Custom set. */
 enum class PlayerThemeMode {
+    /** Follow the system day/night setting: [Light] by day, [Dark] by night. */
+    System,
     Dark,
     Amoled,
     Light,
@@ -92,18 +94,23 @@ private val LightScheme: ColorScheme = lightColorScheme(
 @androidx.compose.runtime.Composable
 fun playerColorScheme(mode: PlayerThemeMode): ColorScheme {
     val context = LocalContext.current
+    val isSystemDark = (context.resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
     return when (mode) {
+        PlayerThemeMode.System -> systemColorScheme(isSystemDark)
         PlayerThemeMode.Dark -> DarkScheme
         PlayerThemeMode.Amoled -> AmoledScheme
         PlayerThemeMode.Light -> LightScheme
         PlayerThemeMode.Dynamic -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // Respect the system day/night setting for which dynamic variant to use.
-            val isDark = (context.resources.configuration.uiMode and
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (isSystemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
             DarkScheme
         }
     }
 }
+
+/** Pure resolution of [PlayerThemeMode.System], kept separate so it is unit-testable. */
+internal fun systemColorScheme(isSystemDark: Boolean): ColorScheme =
+    if (isSystemDark) DarkScheme else LightScheme
