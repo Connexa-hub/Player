@@ -13,7 +13,7 @@ the AdMob console.
 > **Golden rule: never click your own live ads.** Not to "test", not once.
 > Google detects invalid traffic and can ban your AdMob account permanently,
 > taking any unpaid earnings with it. On your own phone, keep test ads
-> (leave Settings → Revenue blank) or register your phone as a test device
+> (builds without the GitHub secrets show Google test ads) or register your phone as a test device
 > in AdMob → Settings → Test devices.
 
 ## Step 1 — Create your AdMob account
@@ -139,7 +139,9 @@ Once Lucent is published on Play (see [PLAY_STORE.md](PLAY_STORE.md)):
 
 ## Step 8 — Put the IDs into Lucent
 
-Two places, both needed:
+One place only — GitHub secrets. Since v0.203 there are **no AdMob ID fields
+in the app**; users never see or enter them, and the IDs are baked into the
+official build:
 
 **A. GitHub secrets (for the official Play build)** — add these four secrets
 exactly as described in [GITHUB_SECRETS.md](GITHUB_SECRETS.md):
@@ -152,12 +154,6 @@ exactly as described in [GITHUB_SECRETS.md](GITHUB_SECRETS.md):
 The release build bakes these in, including the App ID in the app manifest,
 which AdMob requires.
 
-**B. In the app (for immediate testing on a build you already have)** — open
-Lucent → **Settings → Revenue** and paste the three **unit** IDs (banner,
-interstitial, rewarded) there. This takes effect without rebuilding. Leave
-them blank on your own phone if you want to keep seeing safe test ads —
-remember the golden rule about never clicking your own live ads.
-
 ## Checklist
 
 - [ ] AdMob account created (same Google account as Play, if possible)
@@ -166,7 +162,6 @@ remember the golden rule about never clicking your own live ads.
 - [ ] Privacy & messaging consent message created **and published**
 - [ ] `app-ads.txt` live on your developer website
 - [ ] Payment method + tax form completed
-- [ ] Four IDs saved as GitHub secrets; unit IDs optionally pasted in
-      Settings → Revenue
+- [ ] Four IDs saved as GitHub secrets (the only place they go — no in-app fields)
 - [ ] After Play launch: AdMob app linked to the Play listing
 - [ ] You will never click your own live ads

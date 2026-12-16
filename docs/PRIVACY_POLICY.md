@@ -47,7 +47,7 @@ services](https://policies.google.com/technologies/partner-sites).
 Where required (for example in the European Economic Area and the UK),
 Lucent asks for your consent before personalised ads are shown, using
 Google's consent tools. You can change your choice at any time in
-**Settings → Revenue → Privacy options** in the app. You can also reset or
+**Settings → Privacy → Ad privacy choices** in the app. You can also reset or
 delete your advertising ID, or opt out of ads personalisation, in your
 Android device settings.
 
@@ -97,7 +97,7 @@ personal information from children.
 
 ## Your choices
 
-- Change ad consent: **Settings → Revenue → Privacy options** in the app.
+- Change ad consent: **Settings → Privacy → Ad privacy choices** in the app.
 - Reset or delete your advertising ID: Android **Settings → Privacy →
   Ads** (wording varies by device).
 - Remove local data: clear Lucent's storage in Android settings, or

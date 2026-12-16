@@ -120,7 +120,6 @@ import com.brouken.player.lucent.LucentSheet
 import com.brouken.player.lucent.SheetAction
 import com.brouken.player.lucent.SheetHeader
 import com.brouken.player.lucent.SkipMarkers
-import com.brouken.player.lucent.ToolsVisibilityLogic
 import com.brouken.player.lucent.SubtitleLogic
 import com.brouken.player.lucent.VideoItem
 import com.brouken.player.lucent.pressScale
@@ -164,9 +163,6 @@ class ComposeControlsBridge(
     private var abEnd by mutableStateOf<Long?>(null)
     private var sleepEndsAt by mutableLongStateOf(0L)
     private var showStats by mutableStateOf(false)
-    private var toolsExpanded by mutableStateOf(
-        ToolsVisibilityLogic.initialExpanded(prefs.toolsVisibilityMode, prefs.toolsLastExpanded)
-    )
     private var skipMarkers by mutableStateOf(SkipMarkers())
     private var scrubbing by mutableStateOf(false)
     private var scrubFraction by mutableFloatStateOf(0f)
@@ -285,6 +281,14 @@ class ComposeControlsBridge(
 
     @Composable
     private fun ControlsUi() {
+        // Keep subtitles clear of the bottom stack while controls are up.
+        androidx.compose.runtime.LaunchedEffect(controlsVisible, lockedUi) {
+            playerView.subtitleView?.setBottomPaddingFraction(
+                com.brouken.player.lucent.ToolsLayoutLogic.subtitleBottomPaddingFraction(
+                    controlsVisible && !lockedUi, prefs.subtitleBottomPadding,
+                )
+            )
+        }
         Box(Modifier.fillMaxSize()) {
             if (showStats) StatsOverlay(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 84.dp, start = 16.dp))
             if (lockedUi) {
@@ -383,7 +387,7 @@ class ComposeControlsBridge(
                             .background(Brush.verticalGradient(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
                             .navigationBarsPadding()
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
                     ) {
                         if (abStart != null || abEnd != null) {
                             Text(
@@ -431,55 +435,8 @@ class ComposeControlsBridge(
                                     color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.pressScale {
-                                    toolsExpanded = !toolsExpanded
-                                    prefs.toolsLastExpanded = toolsExpanded
-                                    showControls()
-                                },
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(if (toolsExpanded) "Hide tools" else "Tools",
-                                        color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                    Icon(
-                                        if (toolsExpanded) Icons.Filled.KeyboardArrowDown
-                                        else Icons.Filled.KeyboardArrowUp,
-                                        contentDescription = if (toolsExpanded) "Hide tools row" else "Show tools row",
-                                        tint = Color.White, modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            }
-                            if (!toolsExpanded) {
-                                Spacer(Modifier.width(10.dp))
-                                Text("Subtitles stay clear — tap Tools when you need them",
-                                    color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        // Reserved fixed-height slot: expanding tools fades chips
-                        // into space that is always there, so the seekbar above
-                        // never moves (v0.201 shifted it to mid-screen).
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .height(com.brouken.player.lucent.ToolsLayoutLogic.TOOLS_SLOT_HEIGHT_DP.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = toolsExpanded,
-                            enter = fadeIn() + slideInVertically { it / 2 },
-                            exit = fadeOut() + slideOutVertically { it / 2 },
-                        ) {
-                        Column {
+                        // Tools are always visible with the controls, anchored
+                        // directly under the times at the true bottom (v0.203).
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -508,9 +465,6 @@ class ComposeControlsBridge(
                             }
                             Chip(Icons.Filled.BookmarkBorder, "Bookmarks") { sheet = "bookmarks" }
                             Chip(Icons.Filled.MoreVert, "Tools") { sheet = "tools" }
-                        }
-                        }
-                        }
                         }
                     }
                 }
@@ -677,10 +631,6 @@ class ComposeControlsBridge(
                 prefs = prefs,
                 onDismiss = { sheet = null },
                 onAttachLocal = { sheet = null; onPickSubtitleFile() },
-                onOpenSettings = {
-                    sheet = null
-                    toast("Open Settings from the Lucent home to add your OpenSubtitles key")
-                },
                 onDownloaded = { file -> sheet = null; onAttachSubtitle(Uri.fromFile(file)) },
             )
             return

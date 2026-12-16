@@ -730,7 +730,6 @@ private fun LucentHome(
                 subtitleItem = null
                 subtitlePicker.launch(arrayOf("*/*"))
             },
-            onOpenSettings = { subtitleItem = null; showSettings = true },
             onDownloaded = { file ->
                 subtitleItem = null
                 attachSubtitleAndPlay(context, item, file) { u, t -> play(u, t) }
@@ -1014,7 +1013,7 @@ private fun HomeTabContent(
                     }
                 }
             }
-            // Library banner (never over video/subtitles; labelled; test units until owner IDs).
+            // Library banner (never over video/subtitles; labelled as an ad).
             LibraryBannerAd(prefs = prefs)
             if (!prefs.premiumOwned) {
                 Surface(
