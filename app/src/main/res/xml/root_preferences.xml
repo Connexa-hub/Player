@@ -106,7 +106,7 @@
 
         <SwitchPreferenceCompat
             app:key="useComposeControls"
-            app:defaultValue="false"
+            app:defaultValue="true"
             app:summaryOn="@string/pref_use_compose_controls_summary_on"
             app:summaryOff="@string/pref_use_compose_controls_summary_off"
             app:title="@string/pref_use_compose_controls" />

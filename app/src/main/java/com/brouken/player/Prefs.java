@@ -39,6 +39,11 @@ public class Prefs {
     private static final String PREF_KEY_TUNNELING = "tunneling";
     private static final String PREF_KEY_SKIP_SILENCE = "skipSilence";
     private static final String PREF_KEY_USE_COMPOSE_CONTROLS = "useComposeControls";
+    // v0.201: beautiful glass controls became the default for everyone. Installs from
+    // the experimental era carry useComposeControls=false; the migration below flips
+    // them once, unless the user later explicitly chooses classic controls in Settings.
+    private static final String PREF_KEY_CONTROLS_MIGRATED_V201 = "lucentControlsMigratedV201";
+    private static final String PREF_KEY_CLASSIC_CONTROLS_EXPLICIT = "lucentClassicControlsExplicit";
     private static final String PREF_KEY_EQUALIZER_ENABLED = "equalizerEnabled";
     private static final String[] PREF_KEY_EQUALIZER_BAND = {
             "eqBand0", "eqBand1", "eqBand2", "eqBand3", "eqBand4",
@@ -75,16 +80,14 @@ public class Prefs {
     public int brightness = -1;
     public boolean firstRun = true;
     public boolean askScope = true;
-    public boolean autoPiP = false;
+    public boolean autoPiP = true; // home while playing keeps video in system PiP
 
     public boolean tunneling = false;
     public boolean skipSilence = false;
     /**
-     * Experimental: render the new Compose-based glass control surface
-     * ({@code feature-player-ui}) instead of the legacy XML {@code exo_player_control_view}.
-     * Defaults to false and has no Settings UI yet — flip manually for local testing until the
-     * new surface reaches parity with the legacy controls (gestures, track-selection menus,
-     * subtitle styling, PiP, etc. are not yet wired to it).
+     * Beautiful glass Compose controls — the default since v0.199 and, from v0.201,
+     * for existing installs too (see migration in loadUserPreferences). Classic XML
+     * controls remain only as an explicit Settings choice.
      */
     public boolean useComposeControls = true;
     /**
@@ -145,7 +148,7 @@ public class Prefs {
         autoPiP = mSharedPreferences.getBoolean(PREF_KEY_AUTO_PIP, autoPiP);
         tunneling = mSharedPreferences.getBoolean(PREF_KEY_TUNNELING, tunneling);
         skipSilence = mSharedPreferences.getBoolean(PREF_KEY_SKIP_SILENCE, skipSilence);
-        useComposeControls = mSharedPreferences.getBoolean(PREF_KEY_USE_COMPOSE_CONTROLS, useComposeControls);
+        useComposeControls = resolveUseComposeControls();
         equalizerEnabled = mSharedPreferences.getBoolean(PREF_KEY_EQUALIZER_ENABLED, equalizerEnabled);
         for (int i = 0; i < PREF_KEY_EQUALIZER_BAND.length; i++) {
             equalizerBandGainsDb[i] = mSharedPreferences.getFloat(PREF_KEY_EQUALIZER_BAND[i], 0f);
@@ -158,6 +161,37 @@ public class Prefs {
         languageAudio = mSharedPreferences.getString(PREF_KEY_LANGUAGE_AUDIO, languageAudio);
         subtitleStyleEmbedded = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_STYLE_EMBEDDED, subtitleStyleEmbedded);
         subtitleStyleBold = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_STYLE_BOLD, subtitleStyleBold);
+    }
+
+    /**
+     * Beautiful-controls default with one-time migration. Mirrors the unit-tested
+     * ControlsDefaultLogic: explicit classic choice wins; before migration the
+     * beautiful controls win over any stale experimental-era value.
+     */
+    private boolean resolveUseComposeControls() {
+        boolean migrated = mSharedPreferences.getBoolean(PREF_KEY_CONTROLS_MIGRATED_V201, false);
+        boolean explicitClassic = mSharedPreferences.getBoolean(PREF_KEY_CLASSIC_CONTROLS_EXPLICIT, false);
+        Boolean stored = mSharedPreferences.contains(PREF_KEY_USE_COMPOSE_CONTROLS)
+                ? mSharedPreferences.getBoolean(PREF_KEY_USE_COMPOSE_CONTROLS, true) : null;
+        boolean result = com.brouken.player.lucent.ControlsDefaultLogic.INSTANCE
+                .useBeautifulControls(stored, migrated, explicitClassic);
+        if (!migrated) {
+            mSharedPreferences.edit()
+                    .putBoolean(PREF_KEY_CONTROLS_MIGRATED_V201, true)
+                    .putBoolean(PREF_KEY_USE_COMPOSE_CONTROLS, result)
+                    .apply();
+        }
+        return result;
+    }
+
+    /** Explicit user choice (Settings / failure fallback) — survives the migration. */
+    public void setUseComposeControlsExplicit(boolean beautiful) {
+        useComposeControls = beautiful;
+        mSharedPreferences.edit()
+                .putBoolean(PREF_KEY_CONTROLS_MIGRATED_V201, true)
+                .putBoolean(PREF_KEY_CLASSIC_CONTROLS_EXPLICIT, !beautiful)
+                .putBoolean(PREF_KEY_USE_COMPOSE_CONTROLS, beautiful)
+                .apply();
     }
 
     public void updateMedia(final Context context, final Uri uri, final String type) {

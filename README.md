@@ -8,6 +8,27 @@ It uses ExoPlayer's ``ffmpeg`` extension with [all its audio formats](https://ex
 
 It properly syncs audio with video track when using Bluetooth earphones/speaker.
 
+## What's new in v0.201
+
+ * **Single tap shows/hides everything** — tap the video to toggle top bar, transport,
+   seekbar/buffer and tools; auto-hides while playing, clean screen (subtitles only) when hidden
+ * **Beautiful controls by default for everyone** — existing installs are migrated off the old
+   experimental opt-in; classic controls remain an explicit Settings choice
+ * **Hideable tools row** — tools below the seekbar collapse behind a Tools handle so subtitles
+   stay clear (Settings: auto-hide / always show / remember last)
+ * **Mini-player + system PiP** — back while playing shrinks to a floating mini-player in the
+   bottom corner inside Lucent (browse while it plays, drag to move/dismiss, expand anytime);
+   going Home retains it as Android picture-in-picture
+ * **Advanced extras** — per-video skip-intro/outro markers with auto-skip, playback queue editor
+   (jump/reorder/remove), Watch later, private (incognito) playback, night-mode audio + audio
+   boost, per-video orientation lock
+ * **Revenue** — AdMob banner/interstitial/rewarded with consent and hard frequency caps, plus a
+   Play Billing Premium (remove ads). Google test ads until the owner adds real IDs; see
+   [docs/MONETIZATION.md](docs/MONETIZATION.md)
+ * **Widevine playback** — play DRM-protected DASH/fMP4-HLS streams you're entitled to watch via
+   Stream → Protected stream (licence server + headers). Playback only: no key extraction, no
+   protected downloads
+
 ## What's new in v0.200
 
  * **Crash-on-play fixed** — the player host now provides the lifecycle owner the Compose
