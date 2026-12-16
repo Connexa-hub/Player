@@ -35,11 +35,7 @@ import com.brouken.player.feature.libraryui.LibraryItemUi
 import com.brouken.player.feature.libraryui.LibraryScreen
 import com.brouken.player.feature.libraryui.LibraryTab
 
-/**
- * Experimental (see `Prefs.useComposeControls`): the library/history screen. Reachable only from
- * the new Compose control surface for now — the legacy XML UI has no entry point to this, so it
- * cannot regress the default app for anyone who hasn't opted into the experimental controls.
- */
+/** Library/history screen (Compose), reached from the player controls. */
 class LibraryActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

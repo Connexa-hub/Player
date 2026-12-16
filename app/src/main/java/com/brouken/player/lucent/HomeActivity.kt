@@ -83,6 +83,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -137,6 +138,24 @@ enum class VideoFilter { CONTINUE, FAVOURITES, RESOLUTION }
  * home with pill icon tabs — never a bare "choose a video" chooser.
  */
 class HomeActivity : ComponentActivity() {
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Going to the phone home while the mini-player plays: hand playback to
+        // Android system PiP (full player activity enters PiP), video retained.
+        val player = PlayerActivity.player
+        if (MiniPlayerSession.state == MiniPlayerState.MINI && player != null && player.isPlaying) {
+            MiniPlayerSession.state = MiniPlayerState.SYSTEM_PIP
+            val intent = Intent(this, PlayerActivity::class.java).apply {
+                putExtra("lucent_expand_mini", true)
+                putExtra("lucent_auto_pip", true)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { startActivity(intent) }.onFailure {
+                MiniPlayerSession.state = MiniPlayerState.MINI
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Edge-to-edge with explicit safe-drawing padding on every screen, so content
         // never sits under the status/navigation bars (v0.199 overflowed the status bar).
@@ -174,6 +193,7 @@ private fun LucentHome(
     var showOnboarding by remember { mutableStateOf(!prefs.onboardingDone) }
     var showSettings by remember { mutableStateOf(false) }
     var showAnalytics by remember { mutableStateOf(false) }
+    var showPremium by remember { mutableStateOf(false) }
     var userName by remember { mutableStateOf(prefs.userName) }
     var namePromptDismissed by remember { mutableStateOf(prefs.namePromptDismissed) }
     var videoFilter by remember { mutableStateOf<VideoFilter?>(null) }
@@ -216,6 +236,23 @@ private fun LucentHome(
         }
     }
 
+    // Ads: consent + init only after onboarding; interstitial only at natural
+    // breaks (returning to library), hard-capped in AdsLogic. Never over video.
+    val activity = context as? android.app.Activity
+    LaunchedEffect(showOnboarding) {
+        if (!showOnboarding && activity != null) AdsManager.initializeWithConsent(activity, prefs)
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, showOnboarding) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !showOnboarding && activity != null) {
+                AdsManager.maybeShowInterstitial(activity, prefs)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val historyDao = remember { PlayerLibraryDatabase.getInstance(context).historyDao() }
     val history by historyDao.observeAllByRecency().observeAsState(initial = emptyList())
     val recorder = remember { HistoryRecorder.getInstance(context) }
@@ -237,11 +274,21 @@ private fun LucentHome(
         loading = false
     }
 
-    fun play(uri: Uri, title: String?, queue: List<VideoItem> = emptyList(), queueIndex: Int = -1) {
+    fun play(
+        uri: Uri, title: String?, queue: List<VideoItem> = emptyList(), queueIndex: Int = -1,
+        drmLicenseUrl: String = "", drmHeaders: String = "",
+    ) {
+        // Starting something new replaces any mini-player playback cleanly.
+        if (MiniPlayerSession.isActive) PlayerActivity.stopMiniPlayback()
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setClass(context, PlayerActivity::class.java)
             data = uri
             if (title != null) putExtra("lucent_title", title)
+            if (drmLicenseUrl.isNotBlank() || drmHeaders.isNotBlank()) {
+                putExtra("lucent_drm_widevine", true)
+                putExtra("lucent_drm_license_url", drmLicenseUrl)
+                putExtra("lucent_drm_headers", drmHeaders)
+            }
             if (queue.isNotEmpty()) {
                 putStringArrayListExtra("lucent_queue_uris", ArrayList(queue.map { it.uri.toString() }))
                 putStringArrayListExtra("lucent_queue_titles", ArrayList(queue.map { it.title }))
@@ -407,6 +454,14 @@ private fun LucentHome(
                 onToggleFavorite = {
                     recorder.setFavoriteAsync(item.uri.toString(), !fav); sheetItem = null
                 },
+                isWatchLater = prefs.isWatchLater(item.uri.toString()),
+                onToggleWatchLater = {
+                    val added = prefs.toggleWatchLater(item.uri.toString())
+                    sheetItem = null; refreshKey++
+                    Toast.makeText(context,
+                        if (added) "Added to Watch later" else "Removed from Watch later",
+                        Toast.LENGTH_SHORT).show()
+                },
                 onConvert = { sheetItem = null; convertItem = item },
                 onSubtitles = { sheetItem = null; subtitleItem = item },
                 onShare = {
@@ -468,6 +523,9 @@ private fun LucentHome(
                         namePromptDismissed = true; prefs.namePromptDismissed = true
                     },
                     analytics = analytics,
+                    prefs = prefs,
+                    watchLaterItems = videos.filter { it.uri.toString() in prefs.watchLater() },
+                    onOpenPremium = { showPremium = true },
                     onOpenAnalytics = { showAnalytics = true },
                     onOpenContinueWatching = { openFiltered(VideoFilter.CONTINUE) },
                     onOpenFavourites = { openFiltered(VideoFilter.FAVOURITES) },
@@ -513,10 +571,11 @@ private fun LucentHome(
                 HomeTab.STREAM -> StreamTab(
                     prefs = prefs,
                     refreshKey = refreshKey,
-                    onPlayStream = { url ->
-                        prefs.addRecentStream(url, streamTitle(url))
+                    onPlayStream = { url, drmLicenseUrl, drmHeaders ->
+                        prefs.addRecentStream(url, streamTitle(url), drmLicenseUrl, drmHeaders)
                         refreshKey++
-                        play(Uri.parse(url), streamTitle(url))
+                        play(Uri.parse(url), streamTitle(url),
+                            drmLicenseUrl = drmLicenseUrl, drmHeaders = drmHeaders)
                     },
                     onDownloadStream = { url ->
                         DownloadEngine.enqueue(context, url)
@@ -532,6 +591,10 @@ private fun LucentHome(
             onSelect = { tab = it; if (it != HomeTab.FOLDERS) openFolder = null },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
         )
+        MiniPlayerOverlay(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 96.dp))
+    }
+    if (showPremium) {
+        PremiumSheet(prefs = prefs, onDismiss = { showPremium = false })
     }
 
     sheetItem?.let { item ->
@@ -545,6 +608,14 @@ private fun LucentHome(
                 recorder.setFavoriteAsync(item.uri.toString(), !fav)
                 sheetItem = null
                 Toast.makeText(context, if (fav) "Removed from favourites" else "Added to favourites",
+                    Toast.LENGTH_SHORT).show()
+            },
+            isWatchLater = prefs.isWatchLater(item.uri.toString()),
+            onToggleWatchLater = {
+                val added = prefs.toggleWatchLater(item.uri.toString())
+                sheetItem = null; refreshKey++
+                Toast.makeText(context,
+                    if (added) "Added to Watch later" else "Removed from Watch later",
                     Toast.LENGTH_SHORT).show()
             },
             onConvert = { sheetItem = null; convertItem = item },
@@ -635,6 +706,31 @@ private fun attachSubtitleAndPlay(
 }
 
 @Composable
+private fun MiniPlayerOverlay(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val player = PlayerActivity.player
+    if (MiniPlayerSession.state == MiniPlayerState.MINI && player != null) {
+        MiniPlayerCard(
+            player = player,
+            title = MiniPlayerSession.title,
+            modifier = modifier,
+            onExpand = {
+                MiniPlayerSession.state = MiniPlayerState.EXPANDING
+                val intent = Intent(context, PlayerActivity::class.java).apply {
+                    putExtra("lucent_expand_mini", true)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { context.startActivity(intent) }.onFailure {
+                    MiniPlayerSession.state = MiniPlayerState.MINI
+                    Toast.makeText(context, "Couldn't expand the player", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onClose = { PlayerActivity.stopMiniPlayback() },
+        )
+    }
+}
+
+@Composable
 private fun PillTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(50),
@@ -719,6 +815,9 @@ private fun HomeTabContent(
     onSaveName: (String) -> Unit,
     onDismissNamePrompt: () -> Unit,
     analytics: AnalyticsData,
+    prefs: LucentPrefs,
+    watchLaterItems: List<VideoItem>,
+    onOpenPremium: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenContinueWatching: () -> Unit,
     onOpenFavourites: () -> Unit,
@@ -840,6 +939,29 @@ private fun HomeTabContent(
                     }
                 }
             }
+            // Library banner (never over video/subtitles; labelled; test units until owner IDs).
+            LibraryBannerAd(prefs = prefs)
+            if (!prefs.premiumOwned) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                        .pressScale(onOpenPremium),
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Favorite, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Lucent Premium", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Remove ads and support development",
+                                fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             // Analytics preview — real numbers, every card opens its filtered view.
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
@@ -933,6 +1055,29 @@ private fun HomeTabContent(
                         items(favourites, key = { it.id }) { item ->
                             Box(Modifier.width(180.dp)) {
                                 VideoGridCard(item, null, true, { onPlay(item) }, { onMore(item) })
+                            }
+                        }
+                    }
+                }
+            }
+            if (watchLaterItems.isNotEmpty()) {
+                item { SectionTitle("Watch later") }
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(watchLaterItems, key = { it.id }) { item ->
+                            Box(Modifier.width(200.dp)) {
+                                VideoGridCard(
+                                    item = item,
+                                    watchedFraction = historyByUri[item.uri.toString()]?.let {
+                                        ResumePolicy.watchedFraction(it.lastPositionMs, it.durationMs)
+                                    },
+                                    isFavorite = historyByUri[item.uri.toString()]?.isFavorite == true,
+                                    onClick = { onPlay(item) },
+                                    onMore = { onMore(item) },
+                                )
                             }
                         }
                     }

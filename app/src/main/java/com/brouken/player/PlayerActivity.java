@@ -126,6 +126,13 @@ public class PlayerActivity extends AppCompatActivity {
     private MediaSession mediaSession;
     private DefaultTrackSelector trackSelector;
     @Nullable private ComposeControlsBridge composeControlsBridge;
+    @Nullable private static ComposeControlsBridge activeComposeBridge;
+
+    /** Single tap on the video toggles the beautiful glass controls show/hide. */
+    public static boolean hasComposeControls() { return activeComposeBridge != null; }
+    public static boolean handleComposeSingleTap() {
+        return activeComposeBridge != null && activeComposeBridge.onSingleTap();
+    }
     public static LoudnessEnhancer loudnessEnhancer;
 
     public CustomPlayerView playerView;
@@ -193,10 +200,34 @@ public class PlayerActivity extends AppCompatActivity {
     private java.util.ArrayList<String> queueTitles;
     private int queueIndex = -1;
     private boolean backgroundActive = false;
+    private String drmLicenseUrl;
+    private String drmHeaders;
+    private boolean drmWidevine;
+    private boolean expandMiniRequested;
+    private boolean autoPiPRequested;
 
     /** Called from the background-play notification's Stop action. */
     public static void stopBackgroundPlayback() {
         if (player != null) player.pause();
+    }
+
+    /** Close the in-app mini-player for real: release the single player instance. */
+    public static void stopMiniPlayback() {
+        if (activeComposeBridge != null) {
+            activeComposeBridge.detach();
+            activeComposeBridge = null;
+        }
+        if (com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getMediaSession() != null) {
+            com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getMediaSession().release();
+        }
+        if (player != null) {
+            player.stop();
+            player.clearMediaItems();
+            player.release();
+            player = null;
+        }
+        haveMedia = false;
+        com.brouken.player.lucent.MiniPlayerSession.INSTANCE.clear();
     }
 
     private void readLucentExtras(Intent intent) {
@@ -206,6 +237,12 @@ public class PlayerActivity extends AppCompatActivity {
         queueIndex = intent.getIntExtra("lucent_queue_index", -1);
         String lucentTitle = intent.getStringExtra("lucent_title");
         if (lucentTitle != null && apiTitle == null) apiTitle = lucentTitle;
+        drmLicenseUrl = intent.getStringExtra("lucent_drm_license_url");
+        drmHeaders = intent.getStringExtra("lucent_drm_headers");
+        drmWidevine = intent.getBooleanExtra("lucent_drm_widevine", false)
+                || (drmLicenseUrl != null && !drmLicenseUrl.trim().isEmpty());
+        expandMiniRequested = intent.getBooleanExtra("lucent_expand_mini", false);
+        autoPiPRequested = intent.getBooleanExtra("lucent_auto_pip", false);
     }
     private Thread nextUriThread;
     public Thread frameRateSwitchThread;
@@ -276,6 +313,11 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         readLucentExtras(getIntent());
+        // Back / back-gesture while playing shrinks to the in-app mini-player.
+        getOnBackPressedDispatcher().addCallback(this,
+                new androidx.activity.OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() { handleBack(); }
+                });
         final Intent launchIntent = getIntent();
         final String action = launchIntent.getAction();
         final String type = launchIntent.getType();
@@ -757,7 +799,10 @@ public class PlayerActivity extends AppCompatActivity {
             playerView.removeCallbacks(barsHider);
             Utils.toggleSystemUi(this, playerView, true);
         }
-        if (backgroundActive && player != null) {
+        if (expandMiniRequested && player != null
+                && com.brouken.player.lucent.MiniPlayerSession.INSTANCE.isActive()) {
+            attachExistingPlayer();
+        } else if (backgroundActive && player != null) {
             // Returning from background play: keep the same player, re-attach surface.
             backgroundActive = false;
             BackgroundPlaybackService.Companion.stop(this);
@@ -787,6 +832,10 @@ public class PlayerActivity extends AppCompatActivity {
     public void onStop() {
         super.onStop();
         alive = false;
+        if (com.brouken.player.lucent.MiniPlayerSession.INSTANCE.isActive() && player != null) {
+            // Mini-player / system PiP owns playback now; never release under it.
+            return;
+        }
         if (player != null && player.isPlaying() && Build.VERSION.SDK_INT >= 24 && !isInPictureInPictureMode()
                 && new LucentPrefs(this).getBackgroundPlay()) {
             backgroundActive = true;
@@ -803,10 +852,115 @@ public class PlayerActivity extends AppCompatActivity {
         releasePlayer(false);
     }
 
-    @Override
-    public void onBackPressed() {
+    /** Back while playing → bottom-corner mini-player inside Lucent; else exit. */
+    void handleBack() {
+        com.brouken.player.lucent.LucentPrefs lucentPrefs =
+                new com.brouken.player.lucent.LucentPrefs(this);
+        boolean shrink = player != null && com.brouken.player.lucent.MiniPlayerLogic.INSTANCE
+                .shouldShrinkOnBack(haveMedia, player.isPlaying(), player.getCurrentPosition(),
+                        lucentPrefs.getMiniPlayerEnabled(), apiAccess, locked);
+        if (shrink) {
+            shrinkToMiniPlayer();
+            return;
+        }
         restorePlayStateAllowed = false;
-        super.onBackPressed();
+        finish();
+    }
+
+    private void shrinkToMiniPlayer() {
+        savePlayer();
+        if (composeControlsBridge != null) {
+            composeControlsBridge.detach();
+            composeControlsBridge = null;
+        }
+        activeComposeBridge = null;
+        String title = player != null && player.getMediaMetadata() != null
+                && player.getMediaMetadata().title != null
+                ? player.getMediaMetadata().title.toString() : apiTitle;
+        com.brouken.player.lucent.MiniPlayerSession.INSTANCE.shrink(
+                title,
+                mPrefs.mediaUri != null ? mPrefs.mediaUri.toString() : null,
+                trackSelector, mediaSession);
+        // Surface handoff: detach our surface, Home's mini-player attaches its own.
+        playerView.setPlayer(null);
+        Intent home = new Intent(this, com.brouken.player.lucent.HomeActivity.class);
+        home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(home);
+        finish();
+    }
+
+    /** Expand from mini-player / system PiP: re-attach the same player, no restart. */
+    private void attachExistingPlayer() {
+        expandMiniRequested = false;
+        backgroundActive = false;
+        com.brouken.player.lucent.BackgroundPlaybackService.Companion.stop(this);
+        if (com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getTrackSelector() != null) {
+            trackSelector = com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getTrackSelector();
+        }
+        if (com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getMediaSession() != null) {
+            mediaSession = com.brouken.player.lucent.MiniPlayerSession.INSTANCE.getMediaSession();
+        }
+        boolean toPiP = autoPiPRequested;
+        autoPiPRequested = false;
+        com.brouken.player.lucent.MiniPlayerSession.INSTANCE.clear();
+        haveMedia = true;
+        playerView.setPlayer(player);
+        if (playerListener == null) playerListener = new PlayerListener();
+        player.removeListener(playerListener);
+        player.addListener(playerListener);
+        attachComposeControls();
+        String title = player.getMediaMetadata() != null && player.getMediaMetadata().title != null
+                ? player.getMediaMetadata().title.toString() : null;
+        if (title != null) {
+            titleView.setText(title);
+            titleView.setVisibility(View.VISIBLE);
+        }
+        updateButtons(true);
+        ((DoubleTapPlayerView) playerView).setDoubleTapEnabled(true);
+        updateLoading(false);
+        if (toPiP && Build.VERSION.SDK_INT >= 26 && Utils.isPiPSupported(this)) {
+            playerView.postDelayed(() -> {
+                if (!isFinishing() && player != null && player.isPlaying()) enterPiP();
+            }, 350);
+        }
+    }
+
+    /** Create/attach the beautiful glass controls (or classic if explicitly chosen). */
+    private void attachComposeControls() {
+        if (composeControlsBridge != null) {
+            composeControlsBridge.detach();
+            composeControlsBridge = null;
+        }
+        activeComposeBridge = null;
+        ComposeView composeControlsOverlay = findViewById(R.id.compose_controls_overlay);
+        if (composeControlsOverlay == null) return;
+        if (mPrefs.useComposeControls) {
+            composeControlsBridge = new ComposeControlsBridge(composeControlsOverlay, player,
+                    trackSelector, playerView, this,
+                    () -> { if (Build.VERSION.SDK_INT >= 26) enterPiP(); return kotlin.Unit.INSTANCE; },
+                    () -> { cycleResizeMode(); return kotlin.Unit.INSTANCE; },
+                    () -> mPrefs.mediaUri,
+                    uri -> { mPrefs.updateSubtitle(uri); initializePlayer(); return kotlin.Unit.INSTANCE; },
+                    () -> { loadSubtitleFile(mPrefs.mediaUri); return kotlin.Unit.INSTANCE; },
+                    () -> { handleBack(); return kotlin.Unit.INSTANCE; });
+            try {
+                composeControlsBridge.attach();
+                activeComposeBridge = composeControlsBridge;
+                composeControlsOverlay.setVisibility(View.VISIBLE);
+                playerView.setUseController(false);
+            } catch (Throwable t) {
+                t.printStackTrace();
+                composeControlsBridge = null;
+                activeComposeBridge = null;
+                composeControlsOverlay.setVisibility(View.GONE);
+                playerView.setUseController(true);
+                Toast.makeText(this, "New controls unavailable — using classic controls",
+                        Toast.LENGTH_LONG).show();
+            }
+        } else {
+            composeControlsOverlay.setVisibility(View.GONE);
+            playerView.setUseController(true);
+        }
     }
 
     @Override
@@ -839,6 +993,11 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         readLucentExtras(intent);
+        if (expandMiniRequested && player != null
+                && com.brouken.player.lucent.MiniPlayerSession.INSTANCE.isActive()) {
+            attachExistingPlayer();
+            return;
+        }
 
         if (intent != null) {
             final String action = intent.getAction();
@@ -1084,6 +1243,9 @@ public class PlayerActivity extends AppCompatActivity {
                         case CONTROL_TYPE_PAUSE:
                             player.pause();
                             break;
+                        case 3:
+                            if (player.hasNextMediaItem()) player.seekToNextMediaItem();
+                            break;
                     }
                 }
             };
@@ -1098,6 +1260,7 @@ public class PlayerActivity extends AppCompatActivity {
                 mReceiver = null;
             }
             playerView.setControllerAutoShow(true);
+            if (activeComposeBridge != null) activeComposeBridge.showControlsNow();
             if (player != null) {
                 if (player.isPlaying())
                     Utils.toggleSystemUi(this, playerView, false);
@@ -1247,9 +1410,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (mPrefs != null && mPrefs.useComposeControls && !classicControlsRetryTried) {
             builder.setNegativeButton("Try classic controls", (d, i) -> {
                 classicControlsRetryTried = true;
-                mPrefs.useComposeControls = false;
-                androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
-                        .edit().putBoolean("useComposeControls", false).apply();
+                mPrefs.setUseComposeControlsExplicit(false);
                 initializePlayer();
             });
         } else if (!classicControlsRetryTried) {
@@ -1291,38 +1452,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         mediaSession = engineResult.mediaSession;
 
-        if (composeControlsBridge != null) {
-            composeControlsBridge.detach();
-            composeControlsBridge = null;
-        }
-        ComposeView composeControlsOverlay = findViewById(R.id.compose_controls_overlay);
-        if (composeControlsOverlay != null) {
-            if (mPrefs.useComposeControls) {
-                composeControlsBridge = new ComposeControlsBridge(composeControlsOverlay, player,
-                        trackSelector, playerView, this,
-                        () -> { if (Build.VERSION.SDK_INT >= 26) enterPiP(); return kotlin.Unit.INSTANCE; },
-                        () -> { cycleResizeMode(); return kotlin.Unit.INSTANCE; },
-                        () -> mPrefs.mediaUri,
-                        uri -> { mPrefs.updateSubtitle(uri); initializePlayer(); return kotlin.Unit.INSTANCE; },
-                        () -> { loadSubtitleFile(mPrefs.mediaUri); return kotlin.Unit.INSTANCE; });
-                try {
-                    composeControlsBridge.attach();
-                    composeControlsOverlay.setVisibility(View.VISIBLE);
-                    playerView.setUseController(false);
-                } catch (Throwable t) {
-                    // Controls must never block playback: fall back to classic controls.
-                    t.printStackTrace();
-                    composeControlsBridge = null;
-                    composeControlsOverlay.setVisibility(View.GONE);
-                    playerView.setUseController(true);
-                    Toast.makeText(this, "New controls unavailable — using classic controls",
-                            Toast.LENGTH_LONG).show();
-                }
-            } else {
-                composeControlsOverlay.setVisibility(View.GONE);
-                playerView.setUseController(true);
-            }
-        }
+        attachComposeControls();
 
         playerView.setControllerShowTimeoutMs(-1);
 
@@ -1360,6 +1490,21 @@ public class PlayerActivity extends AppCompatActivity {
             }
             MediaItem mediaItem = MediaItemFactory.create(
                     new MediaItemParams(mPrefs.mediaUri, mPrefs.mediaType, title, subtitleConfigurations));
+            if (drmWidevine) {
+                // Widevine-protected stream the user is entitled to watch: Media3
+                // requests a licence from the provider's server and plays it.
+                // Lucent never extracts keys or downloads protected content.
+                MediaItem.DrmConfiguration.Builder drmBuilder =
+                        new MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID);
+                if (drmLicenseUrl != null && !drmLicenseUrl.trim().isEmpty()) {
+                    drmBuilder.setLicenseUri(Uri.parse(drmLicenseUrl.trim()));
+                }
+                if (drmHeaders != null && !drmHeaders.trim().isEmpty()) {
+                    drmBuilder.setLicenseRequestHeaders(
+                            com.brouken.player.lucent.DrmConfigLogic.INSTANCE.parseHeaders(drmHeaders));
+                }
+                mediaItem = mediaItem.buildUpon().setDrmConfiguration(drmBuilder.build()).build();
+            }
             if (queueUris != null && queueUris.size() > 1 && queueIndex >= 0
                     && queueIndex < queueUris.size()) {
                 java.util.List<MediaItem> queueItems = new java.util.ArrayList<>();
@@ -1373,10 +1518,12 @@ public class PlayerActivity extends AppCompatActivity {
                                 Uri.parse(queueUris.get(i)), null, qTitle, null)));
                     }
                 }
-                long startPos = new LucentPrefs(this).getAutoResume() ? mPrefs.getPosition() : 0L;
+                long startPos = (new LucentPrefs(this).getAutoResume()
+                        && !new LucentPrefs(this).getIncognitoPlayback()) ? mPrefs.getPosition() : 0L;
                 player.setMediaItems(queueItems, queueIndex, startPos);
             } else {
-                long startPos = new LucentPrefs(this).getAutoResume() ? mPrefs.getPosition() : 0L;
+                long startPos = (new LucentPrefs(this).getAutoResume()
+                        && !new LucentPrefs(this).getIncognitoPlayback()) ? mPrefs.getPosition() : 0L;
                 player.setMediaItem(mediaItem, startPos);
             }
             float defaultSpeed = new LucentPrefs(this).getDefaultSpeed();
@@ -1385,8 +1532,10 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             try {
-                HistoryRecorder.getInstance(this).recordAsync(
-                        mPrefs.mediaUri.toString(), title, 0L, mPrefs.getPosition(), true);
+                if (!new LucentPrefs(this).getIncognitoPlayback()) {
+                    HistoryRecorder.getInstance(this).recordAsync(
+                            mPrefs.mediaUri.toString(), title, 0L, mPrefs.getPosition(), true);
+                }
             } catch (Throwable t) {
                 // History recording must never be able to break playback.
                 t.printStackTrace();
@@ -1402,6 +1551,26 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             notifyAudioSessionUpdate(true);
+
+            // Per-video orientation lock + audio boost / night mode.
+            try {
+                com.brouken.player.lucent.LucentPrefs lp =
+                        new com.brouken.player.lucent.LucentPrefs(this);
+                String lock = mPrefs.mediaUri != null
+                        ? lp.orientationLockFor(mPrefs.mediaUri.toString()) : null;
+                if ("landscape".equals(lock)) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                } else if ("portrait".equals(lock)) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                }
+                if (loudnessEnhancer != null) {
+                    int mb = com.brouken.player.lucent.AudioBoostLogic.INSTANCE
+                            .boostMillibels(lp.getAudioBoostPercent(), lp.getNightModeAudio());
+                    loudnessEnhancer.setTargetGain(mb);
+                    loudnessEnhancer.setEnabled(mb > 0);
+                }
+            } catch (Throwable ignored) {
+            }
 
             videoLoading = true;
 
@@ -1454,6 +1623,9 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void savePlayer() {
+        if (new com.brouken.player.lucent.LucentPrefs(this).getIncognitoPlayback()) {
+            return; // private playback: save nothing
+        }
         if (player != null) {
             mPrefs.updateBrightness(mBrightnessControl.currentBrightnessLevel);
             mPrefs.updateOrientation();
@@ -1493,6 +1665,7 @@ public class PlayerActivity extends AppCompatActivity {
             composeControlsBridge.detach();
             composeControlsBridge = null;
         }
+        activeComposeBridge = null;
 
         if (player != null) {
             notifyAudioSessionUpdate(false);
@@ -1663,6 +1836,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             } else if (state == Player.STATE_ENDED) {
                 playbackFinished = true;
+                com.brouken.player.lucent.AdsSession.INSTANCE.noteVideoFinished();
                 if (apiAccess) {
                     finish();
                 }
@@ -1672,6 +1846,12 @@ public class PlayerActivity extends AppCompatActivity {
         @Override
         public void onPlayerError(PlaybackException error) {
             updateLoading(false);
+            String drmMessage = com.brouken.player.lucent.DrmConfigLogic.INSTANCE
+                    .drmErrorMessage(error.errorCode);
+            if (drmMessage != null) {
+                showPlaybackFailure(new Exception(drmMessage));
+                return;
+            }
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
@@ -1953,6 +2133,18 @@ public class PlayerActivity extends AppCompatActivity {
             final Icon icon = Icon.createWithResource(PlayerActivity.this, iconId);
             final String title = getString(resTitle);
             actions.add(new RemoteAction(icon, title, title, intent));
+            if (player != null && player.hasNextMediaItem()) {
+                PendingIntent nextIntent = PendingIntent.getBroadcast(PlayerActivity.this, 3,
+                        new Intent(ACTION_MEDIA_CONTROL).putExtra(EXTRA_CONTROL_TYPE, 3),
+                        PendingIntent.FLAG_IMMUTABLE);
+                actions.add(new RemoteAction(
+                        Icon.createWithResource(PlayerActivity.this, R.drawable.ic_skip_next_24dp),
+                        "Next", "Next", nextIntent));
+            }
+            if (Build.VERSION.SDK_INT >= 31 && player != null) {
+                ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder)
+                        .setAutoEnterEnabled(player.isPlaying() && mPrefs != null && mPrefs.autoPiP);
+            }
             ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).setActions(actions);
             setPictureInPictureParams(((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).build());
             return true;
@@ -2253,6 +2445,19 @@ public class PlayerActivity extends AppCompatActivity {
                 rational = rationalLimitTall;
 
             ((PictureInPictureParams.Builder)mPictureInPictureParamsBuilder).setAspectRatio(rational);
+        }
+        try {
+            android.graphics.Rect rect = new android.graphics.Rect();
+            if (playerView.getGlobalVisibleRect(rect)) {
+                ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).setSourceRectHint(rect);
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder)
+                        .setAutoEnterEnabled(player.isPlaying());
+                ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder)
+                        .setSeamlessResizeEnabled(true);
+            }
+        } catch (Throwable ignored) {
         }
         enterPictureInPictureMode(((PictureInPictureParams.Builder)mPictureInPictureParamsBuilder).build());
     }

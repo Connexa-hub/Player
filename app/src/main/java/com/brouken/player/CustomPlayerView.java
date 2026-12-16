@@ -106,10 +106,36 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
         setHighlight(false);
     }
 
+    private long tapDownTime;
+    private float tapDownX;
+    private float tapDownY;
+    private long lastTapUpTime;
+
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (!PlayerActivity.gesturesEnabled && !PlayerActivity.locked) {
-            // Gestures off in Settings: plain tap handling only.
+            // Gestures off in Settings: single tap still toggles the glass controls
+            // (quick, still, and not the second half of a double tap).
+            if (PlayerActivity.hasComposeControls()) {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        tapDownTime = ev.getEventTime();
+                        tapDownX = ev.getX();
+                        tapDownY = ev.getY();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        long now = ev.getEventTime();
+                        boolean quickStill = now - tapDownTime < 300
+                                && Math.abs(ev.getX() - tapDownX) < Utils.dpToPx(24)
+                                && Math.abs(ev.getY() - tapDownY) < Utils.dpToPx(24);
+                        if (quickStill && now - lastTapUpTime > 350) {
+                            tap();
+                        }
+                        lastTapUpTime = now;
+                        break;
+                }
+                return true;
+            }
             return super.onTouchEvent(ev);
         }
         if (PlayerActivity.restoreControllerTimeout) {
@@ -185,6 +211,11 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
     }
 
     public boolean tap() {
+        // Beautiful glass controls: single tap toggles everything show/hide.
+        // (v0.200 toggled the hidden legacy controller here, so taps did nothing.)
+        if (PlayerActivity.handleComposeSingleTap()) {
+            return true;
+        }
         if (PlayerActivity.locked) {
             Utils.showText(this, "", MESSAGE_TIMEOUT_LONG);
             setIconLock(true);

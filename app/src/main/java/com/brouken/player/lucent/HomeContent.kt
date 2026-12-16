@@ -44,7 +44,9 @@ import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -255,6 +257,8 @@ fun VideoActionsSheet(
     onPlay: () -> Unit,
     onPlayQueue: () -> Unit,
     onToggleFavorite: () -> Unit,
+    isWatchLater: Boolean = false,
+    onToggleWatchLater: () -> Unit = {},
     onConvert: () -> Unit,
     onSubtitles: () -> Unit,
     onShare: () -> Unit,
@@ -282,6 +286,11 @@ fun VideoActionsSheet(
             if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             if (isFavorite) "Remove from favourites" else "Add to favourites",
         ) { onToggleFavorite() }
+        SheetAction(
+            Icons.Filled.WatchLater,
+            if (isWatchLater) "Remove from Watch later" else "Add to Watch later",
+            "Your list on Home",
+        ) { onToggleWatchLater() }
         SheetAction(Icons.Filled.Transform, "Convert", "Smaller size, 720p/480p, or audio only — fast, hardware-accelerated") { onConvert() }
         SheetAction(Icons.Filled.Subtitles, "Subtitles", "Find online or attach a subtitle file") { onSubtitles() }
         SheetAction(Icons.Filled.Share, "Share") { onShare() }
@@ -504,13 +513,16 @@ fun SubtitlesSheet(
 @Composable
 fun StreamTab(
     prefs: LucentPrefs,
-    onPlayStream: (String) -> Unit,
+    onPlayStream: (String, String, String) -> Unit,
     onDownloadStream: (String) -> Unit,
     refreshKey: Int,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var url by remember { mutableStateOf("") }
+    var showDrm by remember { mutableStateOf(false) }
+    var drmLicenseUrl by remember { mutableStateOf("") }
+    var drmHeaders by remember { mutableStateOf("") }
     var recents by remember(refreshKey) { mutableStateOf(prefs.recentStreams()) }
 
     fun valid(u: String): Boolean {
@@ -547,8 +559,13 @@ fun StreamTab(
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Play stream", Icons.Filled.PlayArrow) {
-                        if (valid(url)) onPlayStream(url.trim())
-                        else Toast.makeText(context, "Enter a valid http(s) or rtsp stream URL", Toast.LENGTH_SHORT).show()
+                        val drmError = DrmConfigLogic.validate(drmLicenseUrl)
+                        when {
+                            !valid(url) -> Toast.makeText(context,
+                                "Enter a valid http(s) or rtsp stream URL", Toast.LENGTH_SHORT).show()
+                            drmError != null -> Toast.makeText(context, drmError, Toast.LENGTH_LONG).show()
+                            else -> onPlayStream(url.trim(), drmLicenseUrl.trim(), drmHeaders.trim())
+                        }
                     }
                     PillButton("Download", Icons.Filled.Download, filled = false) {
                         val u = url.trim()
@@ -556,6 +573,9 @@ fun StreamTab(
                             !valid(u) -> Toast.makeText(context, "Enter a valid URL first", Toast.LENGTH_SHORT).show()
                             u.startsWith("rtsp://") -> Toast.makeText(context,
                                 "RTSP streams can play but can't be downloaded", Toast.LENGTH_LONG).show()
+                            drmLicenseUrl.isNotBlank() -> Toast.makeText(context,
+                                "Protected (Widevine) streams play in Lucent but can't be downloaded",
+                                Toast.LENGTH_LONG).show()
                             else -> onDownloadStream(u)
                         }
                     }
@@ -566,13 +586,66 @@ fun StreamTab(
                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().pressScale { showDrm = !showDrm },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Protected stream (Widevine)", fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp)
+                                Text("Play DRM-protected DASH you're entitled to watch",
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(if (showDrm) "Hide" else "Set up",
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                        if (showDrm) {
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = drmLicenseUrl, onValueChange = { drmLicenseUrl = it },
+                                label = { Text("Widevine licence server URL") },
+                                placeholder = { Text("https://provider.example/license") },
+                                singleLine = false, shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = drmHeaders, onValueChange = { drmHeaders = it },
+                                label = { Text("Licence headers (optional, one per line)") },
+                                placeholder = { Text("Authorization: Bearer …") },
+                                singleLine = false, shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "Your provider licenses playback to your account/device; Lucent " +
+                                    "requests that licence and plays the stream. Lucent never " +
+                                    "extracts keys or downloads protected content. Leave the " +
+                                    "licence URL blank if it's already inside the stream manifest.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
         if (recents.isNotEmpty()) {
             item { SectionTitle("Recent streams") }
             items(recents, key = { it.url }) { stream ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().pressScale { onPlayStream(stream.url) }
+                    modifier = Modifier.fillMaxWidth().pressScale { onPlayStream(stream.url, stream.drmLicenseUrl, stream.drmHeaders) }
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -583,7 +656,10 @@ fun StreamTab(
                     Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stream.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stream.url, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text(
+                            if (stream.drmLicenseUrl.isNotBlank()) "Widevine protected · " + stream.url
+                            else stream.url,
+                            fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = {

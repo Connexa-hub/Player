@@ -16,6 +16,8 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -49,6 +51,13 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -100,12 +109,16 @@ import com.brouken.player.core.design.PlayerTheme
 import com.brouken.player.core.design.PlayerThemeMode
 import com.brouken.player.lucent.Bookmark
 import com.brouken.player.lucent.Converter
+import com.brouken.player.lucent.AudioBoostLogic
+import com.brouken.player.lucent.ControlsToggleLogic
 import com.brouken.player.lucent.LibraryLogic
 import com.brouken.player.lucent.LibraryRepository
 import com.brouken.player.lucent.LucentPrefs
 import com.brouken.player.lucent.LucentSheet
 import com.brouken.player.lucent.SheetAction
 import com.brouken.player.lucent.SheetHeader
+import com.brouken.player.lucent.SkipMarkers
+import com.brouken.player.lucent.ToolsVisibilityLogic
 import com.brouken.player.lucent.SubtitleLogic
 import com.brouken.player.lucent.VideoItem
 import com.brouken.player.lucent.pressScale
@@ -129,6 +142,7 @@ class ComposeControlsBridge(
     private val mediaUriProvider: () -> Uri?,
     private val onAttachSubtitle: (Uri) -> Unit,
     private val onPickSubtitleFile: () -> Unit,
+    private val onBack: () -> Unit = { activity.finish() },
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = LucentPrefs(activity)
@@ -148,6 +162,10 @@ class ComposeControlsBridge(
     private var abEnd by mutableStateOf<Long?>(null)
     private var sleepEndsAt by mutableLongStateOf(0L)
     private var showStats by mutableStateOf(false)
+    private var toolsExpanded by mutableStateOf(
+        ToolsVisibilityLogic.initialExpanded(prefs.toolsVisibilityMode, prefs.toolsLastExpanded)
+    )
+    private var skipMarkers by mutableStateOf(SkipMarkers())
     private var scrubbing by mutableStateOf(false)
     private var scrubFraction by mutableFloatStateOf(0f)
 
@@ -182,6 +200,8 @@ class ComposeControlsBridge(
         speed = player.playbackParameters.speed
         repeatMode = player.repeatMode
         title = player.mediaMetadata.title?.toString()
+        skipMarkers = mediaUriProvider()?.toString()?.let { prefs.skipMarkersFor(it) } ?: SkipMarkers()
+        applyAudioBoost()
         refreshDuration()
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         composeView.setContent {
@@ -201,10 +221,39 @@ class ComposeControlsBridge(
     private fun durationOrZero(): Long = if (player.duration == C.TIME_UNSET) 0L else player.duration
     private fun refreshDuration() { durationMs = durationOrZero() }
     private fun showControls() { controlsVisible = true; scheduleHide() }
+
+    /**
+     * Single tap on the video toggles ALL controls. Routed from
+     * CustomPlayerView.tap() (DoubleTapPlayerView's onSingleTapConfirmed);
+     * v0.200 toggled the hidden legacy controller instead, so nothing happened.
+     */
+    fun onSingleTap(): Boolean {
+        val next = ControlsToggleLogic.onSingleTap(controlsVisible, lockedUi, sheet != null)
+        if (next == controlsVisible) return false
+        controlsVisible = next
+        if (next) scheduleHide() else hideRunnable?.let { handler.removeCallbacks(it) }
+        return true
+    }
+
+    fun areControlsVisible(): Boolean = controlsVisible
+    fun showControlsNow() { showControls() }
+
+    private fun applyAudioBoost() {
+        runCatching {
+            val enhancer = PlayerActivity.loudnessEnhancer ?: return
+            val mb = AudioBoostLogic.boostMillibels(prefs.audioBoostPercent, prefs.nightModeAudio)
+            enhancer.setTargetGain(mb)
+            enhancer.enabled = mb > 0
+        }
+    }
     private fun scheduleHide() {
         hideRunnable?.let { handler.removeCallbacks(it) }
         if (!player.isPlaying) return
-        val r = Runnable { if (player.isPlaying && sheet == null && !lockedUi) controlsVisible = false }
+        val r = Runnable {
+            if (ControlsToggleLogic.shouldAutoHide(player.isPlaying, lockedUi, sheet != null, scrubbing)) {
+                controlsVisible = false
+            }
+        }
         hideRunnable = r
         handler.postDelayed(r, 4200)
     }
@@ -215,6 +264,10 @@ class ComposeControlsBridge(
                 if (!scrubbing) positionMs = player.currentPosition
                 bufferedMs = player.bufferedPosition
                 if (durationMs == 0L) refreshDuration()
+                if (prefs.autoSkipIntro && skipMarkers.inIntro(player.currentPosition) && player.isPlaying) {
+                    player.seekTo(skipMarkers.introEndMs)
+                    toast("Intro skipped")
+                }
                 val a = abStart; val b = abEnd
                 if (a != null && b != null && b > a && player.currentPosition >= b) player.seekTo(a)
                 handler.postDelayed(this, 250)
@@ -254,7 +307,7 @@ class ComposeControlsBridge(
                             .padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { activity.finish() }) {
+                        IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to library",
                                 tint = Color.White)
                         }
@@ -376,6 +429,47 @@ class ComposeControlsBridge(
                                     color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                             }
                         }
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.pressScale {
+                                    toolsExpanded = !toolsExpanded
+                                    prefs.toolsLastExpanded = toolsExpanded
+                                    showControls()
+                                },
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(if (toolsExpanded) "Hide tools" else "Tools",
+                                        color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        if (toolsExpanded) Icons.Filled.KeyboardArrowDown
+                                        else Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = if (toolsExpanded) "Hide tools row" else "Show tools row",
+                                        tint = Color.White, modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                            if (!toolsExpanded) {
+                                Spacer(Modifier.width(10.dp))
+                                Text("Subtitles stay clear — tap Tools when you need them",
+                                    color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = toolsExpanded,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                        Column {
                         Spacer(Modifier.height(8.dp))
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -406,17 +500,42 @@ class ComposeControlsBridge(
                             Chip(Icons.Filled.BookmarkBorder, "Bookmarks") { sheet = "bookmarks" }
                             Chip(Icons.Filled.MoreVert, "Tools") { sheet = "tools" }
                         }
+                        }
+                        }
                     }
                 }
             }
-            if (!controlsVisible) {
+            // Hidden = clean video + subtitles only. Single tap brings everything back.
+            if (skipMarkers.inIntro(positionMs) && !prefs.autoSkipIntro) {
                 Surface(
-                    shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.45f),
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp)
-                        .pressScale { showControls() },
+                    shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                        .padding(end = 18.dp, bottom = 84.dp)
+                        .pressScale { player.seekTo(skipMarkers.introEndMs); showControls() },
                 ) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Show controls", tint = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp).size(20.dp))
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Skip intro", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (skipMarkers.inOutro(positionMs, durationMs) && player.hasNextMediaItem()) {
+                Surface(
+                    shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                        .padding(end = 18.dp, bottom = 84.dp)
+                        .pressScale { player.seekToNextMediaItem(); showControls() },
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Next episode", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White,
+                            modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -427,6 +546,7 @@ class ComposeControlsBridge(
             "tools", "sleep" -> ToolsSheet()
             "bookmarks" -> BookmarksSheet()
             "convert" -> ConvertCurrentSheet()
+            "queue" -> QueueSheet()
         }
     }
 
@@ -678,10 +798,148 @@ class ComposeControlsBridge(
                 "Codec, resolution, bitrate, buffer") {
                 showStats = !showStats; sheet = null; showControls()
             }
+
+            SheetAction(Icons.Filled.SkipNext, "Mark intro end here",
+                if (skipMarkers.introEndMs > 0) "Intro ends ${LibraryLogic.formatDuration(skipMarkers.introEndMs)} — tap to move it"
+                else "Skip-intro button will appear until this point") {
+                val uri = mediaUriProvider()?.toString()
+                if (uri != null) {
+                    skipMarkers = skipMarkers.copy(introEndMs = player.currentPosition)
+                    prefs.setSkipMarkers(uri, skipMarkers)
+                    toast("Intro end marked — Skip intro will show next time")
+                }
+            }
+            SheetAction(Icons.Filled.SkipNext, "Mark outro / credits start here",
+                if (skipMarkers.outroStartMs > 0) "Credits from ${LibraryLogic.formatDuration(skipMarkers.outroStartMs)}"
+                else "Next-episode button appears from here") {
+                val uri = mediaUriProvider()?.toString()
+                if (uri != null) {
+                    skipMarkers = skipMarkers.copy(outroStartMs = player.currentPosition)
+                    prefs.setSkipMarkers(uri, skipMarkers)
+                    toast("Outro marked")
+                }
+            }
+            if (skipMarkers.introEndMs > 0 || skipMarkers.outroStartMs > 0) {
+                SheetAction(Icons.Filled.SkipNext, "Clear skip markers") {
+                    val uri = mediaUriProvider()?.toString()
+                    skipMarkers = SkipMarkers()
+                    if (uri != null) prefs.setSkipMarkers(uri, skipMarkers)
+                    toast("Skip markers cleared")
+                }
+            }
+            SheetAction(Icons.Filled.PlaylistPlay, "Playback queue",
+                if (player.mediaItemCount > 1) "${player.currentMediaItemIndex + 1} of ${player.mediaItemCount} — reorder or remove"
+                else "Play a folder as queue to build one") { sheet = "queue" }
+            SheetAction(Icons.Filled.WatchLater,
+                if (mediaUriProvider()?.toString()?.let { prefs.isWatchLater(it) } == true)
+                    "Remove from Watch later" else "Add to Watch later",
+                "Find it on Home under Watch later") {
+                val uri = mediaUriProvider()?.toString()
+                if (uri != null) {
+                    val added = prefs.toggleWatchLater(uri)
+                    toast(if (added) "Added to Watch later" else "Removed from Watch later")
+                }
+            }
+            SheetAction(Icons.Filled.VisibilityOff,
+                if (prefs.incognitoPlayback) "Private playback: ON" else "Private playback: OFF",
+                "No history or resume position is saved while on") {
+                prefs.incognitoPlayback = !prefs.incognitoPlayback
+                toast(if (prefs.incognitoPlayback) "Private playback on — nothing will be saved"
+                      else "Private playback off")
+            }
+            SheetAction(Icons.Filled.Nightlight,
+                if (prefs.nightModeAudio) "Night mode audio: ON" else "Night mode audio: OFF",
+                "Lifts quiet dialogue, caps loud peaks") {
+                prefs.nightModeAudio = !prefs.nightModeAudio
+                applyAudioBoost()
+                toast(if (prefs.nightModeAudio) "Night mode audio on" else "Night mode audio off")
+            }
+            SheetAction(Icons.Filled.ScreenRotation, "Lock orientation for this video",
+                mediaUriProvider()?.toString()?.let { prefs.orientationLockFor(it) }
+                    ?.let { "Locked: $it — tap to change" } ?: "Remember portrait/landscape per video") {
+                val uri = mediaUriProvider()?.toString()
+                if (uri != null) {
+                    val current = prefs.orientationLockFor(uri)
+                    val next = when (current) {
+                        null -> "landscape"
+                        "landscape" -> "portrait"
+                        else -> null
+                    }
+                    prefs.setOrientationLock(uri, next)
+                    activity.requestedOrientation = when (next) {
+                        "landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        "portrait" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                    toast(if (next == null) "Orientation lock cleared" else "Orientation locked: $next")
+                }
+            }
             SheetAction(Icons.Filled.Equalizer, "Equalizer", "Shape the sound, live") {
                 sheet = null
                 activity.startActivity(Intent(activity, EqualizerActivity::class.java))
             }
+        }
+    }
+
+    @Composable
+    private fun QueueSheet() {
+        var refresh by remember { mutableStateOf(0) }
+        LucentSheet(onDismiss = { sheet = null; scheduleHide() }) {
+            SheetHeader("Playback queue", "Tap to jump · arrows reorder · ✕ removes")
+            if (player.mediaItemCount <= 1) {
+                Text("No queue yet — long-press a video and choose \"Play folder as queue\".",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp))
+            }
+            // refresh read so reorder/remove recomposes the list
+            val count = player.mediaItemCount + refresh * 0
+            for (i in 0 until count) {
+                val item = player.getMediaItemAt(i)
+                val label = item.mediaMetadata.title?.toString()
+                    ?: item.localConfiguration?.uri?.lastPathSegment ?: "Video ${i + 1}"
+                val current = i == player.currentMediaItemIndex
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (current) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.weight(1f).pressScale {
+                            player.seekTo(i, 0L); sheet = null; showControls()
+                        },
+                    ) {
+                        Text(
+                            (if (current) "▶ " else "${i + 1}. ") + label,
+                            fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                            color = if (current) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                    IconButton(onClick = {
+                        if (i > 0) { player.moveMediaItem(i, i - 1); refresh++ }
+                    }, enabled = i > 0) {
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                    }
+                    IconButton(onClick = {
+                        if (i < player.mediaItemCount - 1) { player.moveMediaItem(i, i + 1); refresh++ }
+                    }, enabled = i < player.mediaItemCount - 1) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+                    }
+                    IconButton(onClick = {
+                        if (!current && player.mediaItemCount > 1) {
+                            player.removeMediaItem(i); refresh++
+                        } else toast("Can't remove the video that's playing")
+                    }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Remove from queue",
+                            tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 

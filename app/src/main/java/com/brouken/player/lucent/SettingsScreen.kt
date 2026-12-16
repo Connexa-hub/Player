@@ -29,6 +29,13 @@ import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -96,6 +103,20 @@ fun SettingsScreen(
     val legacyPrefs = remember { Prefs(context) }
     var composeControls by remember { mutableStateOf(legacyPrefs.useComposeControls) }
     var autoPip by remember { mutableStateOf(legacyPrefs.autoPiP) }
+    var miniPlayer by remember { mutableStateOf(prefs.miniPlayerEnabled) }
+    var incognito by remember { mutableStateOf(prefs.incognitoPlayback) }
+    var nightAudio by remember { mutableStateOf(prefs.nightModeAudio) }
+    var boost by remember { mutableFloatStateOf(prefs.audioBoostPercent.toFloat()) }
+    var autoSkipIntro by remember { mutableStateOf(prefs.autoSkipIntro) }
+    var adsEnabled by remember { mutableStateOf(prefs.adsEnabled) }
+    var bannerAds by remember { mutableStateOf(prefs.bannerAdsEnabled) }
+    var interstitialAds by remember { mutableStateOf(prefs.interstitialAdsEnabled) }
+    var admobAppId by remember { mutableStateOf(prefs.admobAppId) }
+    var admobBanner by remember { mutableStateOf(prefs.admobBannerUnit) }
+    var admobInterstitial by remember { mutableStateOf(prefs.admobInterstitialUnit) }
+    var admobRewarded by remember { mutableStateOf(prefs.admobRewardedUnit) }
+    var premiumProduct by remember { mutableStateOf(prefs.premiumProductId) }
+    var showPremium by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(
@@ -147,12 +168,18 @@ fun SettingsScreen(
                 SettingRow(Icons.Filled.Brightness6, "Theme", themeMode.name) { sheet = "theme" }
                 SettingRow(Icons.Filled.Palette, "Accent colour",
                     Accents.OPTIONS.firstOrNull { it.second == accentArgb }?.first ?: "Custom") { sheet = "accent" }
-                SettingSwitchRow(Icons.Filled.AutoAwesome, "New player controls",
-                    "Glass Compose controls (off = classic controls)", composeControls) { v ->
+                SettingSwitchRow(Icons.Filled.AutoAwesome, "Beautiful player controls",
+                    "Glass controls — the Lucent default (off = classic controls)", composeControls) { v ->
                     composeControls = v
-                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("useComposeControls", v).apply()
+                    legacyPrefs.setUseComposeControlsExplicit(v)
                     Toast.makeText(context, "Applies next time a video opens", Toast.LENGTH_SHORT).show()
                 }
+                SettingRow(Icons.Filled.Tune, "Tools row under seekbar",
+                    when (prefs.toolsVisibilityMode) {
+                        ToolsVisibilityMode.AUTO_HIDE -> "Hidden until you tap Tools — subtitles stay clear"
+                        ToolsVisibilityMode.ALWAYS_SHOW -> "Always shown"
+                        ToolsVisibilityMode.REMEMBER_LAST -> "Remembers your last choice"
+                    }) { sheet = "toolsmode" }
             }
             item { SectionTitle("Playback") }
             item {
@@ -164,6 +191,37 @@ fun SettingsScreen(
                     "Shrink to a floating window when you go Home", autoPip) { v ->
                     autoPip = v
                     androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("autoPiP", v).apply()
+                }
+                SettingSwitchRow(Icons.Filled.OpenInFull, "Mini-player on back",
+                    "Back shrinks video to the bottom corner; Home keeps it in picture-in-picture",
+                    miniPlayer) { v ->
+                    miniPlayer = v; prefs.miniPlayerEnabled = v
+                }
+                SettingSwitchRow(Icons.Filled.VisibilityOff, "Private playback",
+                    "No history or resume position saved", incognito) { v ->
+                    incognito = v; prefs.incognitoPlayback = v
+                }
+                SettingSwitchRow(Icons.Filled.Nightlight, "Night mode audio",
+                    "Lifts quiet dialogue, caps loud peaks", nightAudio) { v ->
+                    nightAudio = v; prefs.nightModeAudio = v
+                }
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Equalizer, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.size(14.dp))
+                        Text("Audio boost", fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f))
+                        Text("${boost.toInt()}%", fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(value = boost, onValueChange = {
+                        boost = it; prefs.audioBoostPercent = it.toInt()
+                    }, valueRange = 0f..100f)
+                }
+                SettingSwitchRow(Icons.Filled.SkipNext, "Auto-skip intros",
+                    "Uses intro markers you set in the player Tools", autoSkipIntro) { v ->
+                    autoSkipIntro = v; prefs.autoSkipIntro = v
                 }
                 SettingSwitchRow(Icons.Filled.Gesture, "Gestures",
                     "Swipe for seek, brightness and volume; pinch to zoom", gestures) { v ->
@@ -266,6 +324,64 @@ fun SettingsScreen(
                     Toast.makeText(context, "Conversions are published to Movies/Lucent", Toast.LENGTH_LONG).show()
                 }
             }
+            item { SectionTitle("Revenue") }
+            item {
+                SettingRow(Icons.Filled.Star, "Lucent Premium",
+                    if (prefs.premiumOwned) "Active — ads removed, thank you"
+                    else "Remove ads / support Lucent (Google Play)") { showPremium = true }
+                SettingSwitchRow(Icons.Filled.MonetizationOn, "Ads",
+                    if (AdsConfig.usingTestUnits(prefs))
+                        "Test ads showing — paste your AdMob IDs below to earn"
+                    else "Your AdMob units are active", adsEnabled) { v ->
+                    adsEnabled = v; prefs.adsEnabled = v
+                }
+                SettingSwitchRow(Icons.Filled.MonetizationOn, "Library banner",
+                    "Small banner in the library — never over video", bannerAds) { v ->
+                    bannerAds = v; prefs.bannerAdsEnabled = v
+                }
+                SettingSwitchRow(Icons.Filled.MonetizationOn, "Occasional full-screen ad",
+                    "Only at natural breaks, max 3 per session, 3+ minutes apart", interstitialAds) { v ->
+                    interstitialAds = v; prefs.interstitialAdsEnabled = v
+                }
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text("Your AdMob IDs (owner)", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Create the app + ad units in AdMob, paste them here. Blank = Google " +
+                            "test ads (earn nothing). The AdMob app ID also goes in the build " +
+                            "before Play release — see docs/MONETIZATION.md.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(value = admobAppId,
+                        onValueChange = { admobAppId = it; prefs.admobAppId = it },
+                        label = { Text("AdMob app ID (ca-app-pub-…~…)") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = admobBanner,
+                        onValueChange = { admobBanner = it; prefs.admobBannerUnit = it },
+                        label = { Text("Banner unit ID") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = admobInterstitial,
+                        onValueChange = { admobInterstitial = it; prefs.admobInterstitialUnit = it },
+                        label = { Text("Interstitial unit ID") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = admobRewarded,
+                        onValueChange = { admobRewarded = it; prefs.admobRewardedUnit = it },
+                        label = { Text("Rewarded unit ID") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = premiumProduct,
+                        onValueChange = { premiumProduct = it; prefs.premiumProductId = it },
+                        label = { Text("Play Premium product ID") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                }
+                SettingRow(Icons.Filled.PrivacyTip, "Privacy options",
+                    "Ad consent choices for your region") {
+                    (context as? android.app.Activity)?.let { AdsManager.showPrivacyOptions(it) }
+                }
+            }
             item { SectionTitle("More") }
             item {
                 SettingRow(Icons.Filled.Bolt, "Replay welcome tour", "See the Lucent onboarding again") {
@@ -273,9 +389,9 @@ fun SettingsScreen(
                 }
                 SettingRow(Icons.Filled.Tune, "Advanced playback settings",
                     "Decoder, file access, frame-rate matching and more") { onOpenLegacySettings() }
-                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.200 · Media3 · made for watching") {
+                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.201 · Media3 · made for watching") {
                     Toast.makeText(context,
-                        "Lucent 0.200 — flagship video player. Built on Media3/ExoPlayer.",
+                        "Lucent 0.201 — flagship video player. Built on Media3/ExoPlayer.",
                         Toast.LENGTH_LONG).show()
                 }
                 Spacer(Modifier.height(40.dp))
@@ -283,7 +399,25 @@ fun SettingsScreen(
         }
     }
 
+    if (showPremium) {
+        PremiumSheet(prefs = prefs, onDismiss = { showPremium = false })
+    }
     when (sheet) {
+        "toolsmode" -> LucentSheet(onDismiss = { sheet = null }) {
+            SheetHeader("Tools row under seekbar",
+                "Keep subtitles clear, or keep every tool one glance away")
+            ToolsVisibilityMode.entries.forEach { mode ->
+                SheetAction(
+                    Icons.Filled.Tune,
+                    when (mode) {
+                        ToolsVisibilityMode.AUTO_HIDE -> "Hide until tapped (recommended)"
+                        ToolsVisibilityMode.ALWAYS_SHOW -> "Always show"
+                        ToolsVisibilityMode.REMEMBER_LAST -> "Remember my last choice"
+                    },
+                    if (prefs.toolsVisibilityMode == mode) "Current" else null,
+                ) { prefs.toolsVisibilityMode = mode; sheet = null }
+            }
+        }
         "theme" -> LucentSheet(onDismiss = { sheet = null }) {
             SheetHeader("Theme")
             PlayerThemeMode.entries.forEach { mode ->

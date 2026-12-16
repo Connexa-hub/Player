@@ -201,4 +201,117 @@ class LucentLogicTest {
             ComponentActivity::class.java.isAssignableFrom(PlayerActivity::class.java),
         )
     }
+
+    @Test fun singleTapTogglesAllControls() {
+        // show -> hide -> show, the exact v0.200 failure
+        assertFalse(ControlsToggleLogic.onSingleTap(visible = true, locked = false, sheetOpen = false))
+        assertTrue(ControlsToggleLogic.onSingleTap(visible = false, locked = false, sheetOpen = false))
+        // locked / sheet open swallow the tap
+        assertTrue(ControlsToggleLogic.onSingleTap(visible = true, locked = true, sheetOpen = false))
+        assertFalse(ControlsToggleLogic.onSingleTap(visible = false, locked = false, sheetOpen = true))
+        // auto-hide only while playing, unlocked, no sheet, not scrubbing
+        assertTrue(ControlsToggleLogic.shouldAutoHide(true, false, false, false))
+        assertFalse(ControlsToggleLogic.shouldAutoHide(false, false, false, false))
+        assertFalse(ControlsToggleLogic.shouldAutoHide(true, true, false, false))
+        assertFalse(ControlsToggleLogic.shouldAutoHide(true, false, true, false))
+        assertFalse(ControlsToggleLogic.shouldAutoHide(true, false, false, true))
+    }
+
+    @Test fun beautifulControlsDefaultMigration() {
+        // fresh install
+        assertTrue(ControlsDefaultLogic.useBeautifulControls(null, migrated = false, explicitClassicChoice = false))
+        // existing install with stale experimental-era false -> beautiful wins once
+        assertTrue(ControlsDefaultLogic.useBeautifulControls(false, migrated = false, explicitClassicChoice = false))
+        // after migration, stored choice respected
+        assertTrue(ControlsDefaultLogic.useBeautifulControls(true, migrated = true, explicitClassicChoice = false))
+        assertFalse(ControlsDefaultLogic.useBeautifulControls(false, migrated = true, explicitClassicChoice = false))
+        // explicit classic choice always wins
+        assertFalse(ControlsDefaultLogic.useBeautifulControls(true, migrated = true, explicitClassicChoice = true))
+        assertFalse(ControlsDefaultLogic.useBeautifulControls(null, migrated = false, explicitClassicChoice = true))
+        assertTrue(ControlsDefaultLogic.needsMigration(migrated = false))
+        assertFalse(ControlsDefaultLogic.needsMigration(migrated = true))
+    }
+
+    @Test fun toolsRowVisibility() {
+        assertFalse(ToolsVisibilityLogic.initialExpanded(ToolsVisibilityMode.AUTO_HIDE, lastExpanded = true))
+        assertTrue(ToolsVisibilityLogic.initialExpanded(ToolsVisibilityMode.ALWAYS_SHOW, lastExpanded = false))
+        assertTrue(ToolsVisibilityLogic.initialExpanded(ToolsVisibilityMode.REMEMBER_LAST, lastExpanded = true))
+        assertFalse(ToolsVisibilityLogic.initialExpanded(ToolsVisibilityMode.REMEMBER_LAST, lastExpanded = false))
+        assertEquals(ToolsVisibilityMode.AUTO_HIDE, ToolsVisibilityLogic.parse(null))
+        assertEquals(ToolsVisibilityMode.ALWAYS_SHOW, ToolsVisibilityLogic.parse("ALWAYS_SHOW"))
+    }
+
+    @Test fun miniPlayerStateMachine() {
+        assertTrue(MiniPlayerLogic.shouldShrinkOnBack(true, true, 1000, true, false, false))
+        assertTrue(MiniPlayerLogic.shouldShrinkOnBack(true, false, 5000, true, false, false))
+        assertFalse(MiniPlayerLogic.shouldShrinkOnBack(true, false, 0, true, false, false))
+        assertFalse(MiniPlayerLogic.shouldShrinkOnBack(true, true, 1000, false, false, false))
+        assertFalse(MiniPlayerLogic.shouldShrinkOnBack(true, true, 1000, true, true, false))
+        assertFalse(MiniPlayerLogic.shouldShrinkOnBack(true, true, 1000, true, false, true))
+        var state = MiniPlayerState.NONE
+        state = MiniPlayerLogic.next(state, "shrink"); assertEquals(MiniPlayerState.MINI, state)
+        state = MiniPlayerLogic.next(state, "home"); assertEquals(MiniPlayerState.SYSTEM_PIP, state)
+        state = MiniPlayerLogic.next(state, "expand"); assertEquals(MiniPlayerState.NONE, state)
+        state = MiniPlayerLogic.next(MiniPlayerState.MINI, "close"); assertEquals(MiniPlayerState.NONE, state)
+        assertEquals(16 to 9, MiniPlayerLogic.pipAspect(0, 0))
+        assertEquals(239 to 100, MiniPlayerLogic.pipAspect(4000, 1000))
+        assertEquals(100 to 239, MiniPlayerLogic.pipAspect(1000, 4000))
+        assertEquals(1920 to 1080, MiniPlayerLogic.pipAspect(1920, 1080))
+    }
+
+    @Test fun adsFrequencyCaps() {
+        val now = 10_000_000L
+        // happy path: 2 videos finished, cooldown passed
+        assertTrue(AdsLogic.canShowInterstitial(true, false, now, now - 200_000, 0, 2))
+        // too soon / not enough videos / session cap / premium / disabled
+        assertFalse(AdsLogic.canShowInterstitial(true, false, now, now - 60_000, 0, 5))
+        assertFalse(AdsLogic.canShowInterstitial(true, false, now, 0, 0, 1))
+        assertFalse(AdsLogic.canShowInterstitial(true, false, now, 0, AdsLogic.INTERSTITIAL_SESSION_CAP, 9))
+        assertFalse(AdsLogic.canShowInterstitial(true, true, now, 0, 0, 9))
+        assertFalse(AdsLogic.canShowInterstitial(false, false, now, 0, 0, 9))
+        assertTrue(AdsLogic.canShowBanner(true, false, onboarding = false))
+        assertFalse(AdsLogic.canShowBanner(true, false, onboarding = true))
+        assertFalse(AdsLogic.canShowBanner(true, true, onboarding = false))
+        assertTrue(AdsLogic.isTestUnit(AdsLogic.TEST_BANNER_UNIT))
+        assertTrue(AdsLogic.looksLikeAdUnitId("ca-app-pub-1234567890123456/1234567890"))
+        assertFalse(AdsLogic.looksLikeAdUnitId("not-an-id"))
+        assertTrue(AdsLogic.looksLikeAppId(AdsLogic.TEST_APP_ID))
+    }
+
+    @Test fun widevineConfigParsing() {
+        val headers = DrmConfigLogic.parseHeaders(
+            "Authorization: Bearer abc\nX-Custom: 1\nbroken line\n: nope\nEmpty:\n"
+        )
+        assertEquals(mapOf("Authorization" to "Bearer abc", "X-Custom" to "1"), headers)
+        assertEquals("Authorization: Bearer abc", DrmConfigLogic.formatHeaders(mapOf("Authorization" to "Bearer abc")))
+        assertNull(DrmConfigLogic.validate(""))
+        assertNull(DrmConfigLogic.validate("https://provider.example/license"))
+        assertTrue(DrmConfigLogic.validate("ftp://x") != null)
+        assertTrue(DrmConfigLogic.drmErrorMessage(6004)!!.contains("licence server refused"))
+        assertNull(DrmConfigLogic.drmErrorMessage(2000))
+        // recent-stream DRM fields round-trip, old 3-field rows still decode
+        val encoded = LucentPrefs.encodeStreams(listOf(
+            RecentStream("https://x/v.mpd", "Movie", 5L, "https://lic.example", "Authorization: Bearer t")
+        ))
+        val decoded = LucentPrefs.decodeStreams(encoded).single()
+        assertEquals("https://lic.example", decoded.drmLicenseUrl)
+        assertEquals("Authorization: Bearer t", decoded.drmHeaders)
+        val legacy = LucentPrefs.decodeStreams("https://x/v.m3u8\tOld\t7").single()
+        assertEquals("", legacy.drmLicenseUrl)
+    }
+
+    @Test fun skipMarkersWatchLaterAndBoost() {
+        val markers = SkipMarkers(introEndMs = 90_000, outroStartMs = 3_500_000)
+        assertTrue(markers.inIntro(10_000)); assertFalse(markers.inIntro(95_000))
+        assertTrue(markers.inOutro(3_600_000, 3_700_000)); assertFalse(markers.inOutro(1000, 3_700_000))
+        val roundTrip = SkipMarkersLogic.decode(SkipMarkersLogic.encode(mapOf("content://v/1" to markers)))
+        assertEquals(markers, roundTrip["content://v/1"])
+        assertEquals(listOf("a", "b"), WatchLaterLogic.toggle(listOf("a"), "b"))
+        assertEquals(listOf("a"), WatchLaterLogic.toggle(listOf("a", "b"), "b"))
+        assertEquals(listOf("a", "b"), WatchLaterLogic.decode("a\nb\na\n"))
+        assertEquals(0, AudioBoostLogic.boostMillibels(0, nightMode = false))
+        assertEquals(1500, AudioBoostLogic.boostMillibels(100, nightMode = false))
+        assertEquals(900, AudioBoostLogic.boostMillibels(100, nightMode = true))
+        assertEquals(300, AudioBoostLogic.boostMillibels(0, nightMode = true))
+    }
 }
