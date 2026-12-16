@@ -32,6 +32,16 @@ data class RecentStream(val url: String, val title: String, val lastPlayedAt: Lo
 class LucentPrefs(context: Context) {
     private val sp: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
+    /** What Lucent calls the user. Local only — no account/sign-in. Blank = not set yet. */
+    var userName: String
+        get() = GreetingLogic.cleanName(sp.getString(K_USER_NAME, "") ?: "")
+        set(v) = sp.edit().putString(K_USER_NAME, GreetingLogic.cleanName(v)).apply()
+
+    /** Existing installs that skipped the name ask: don't nag on Home again. */
+    var namePromptDismissed: Boolean
+        get() = sp.getBoolean(K_NAME_DISMISSED, false)
+        set(v) = sp.edit().putBoolean(K_NAME_DISMISSED, v).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean(K_ONBOARDING, false)
         set(v) = sp.edit().putBoolean(K_ONBOARDING, v).apply()
@@ -138,6 +148,8 @@ class LucentPrefs(context: Context) {
     }
 
     companion object {
+        private const val K_USER_NAME = "lucent_user_name"
+        private const val K_NAME_DISMISSED = "lucent_name_prompt_dismissed"
         private const val K_ONBOARDING = "lucent_onboarding_done"
         private const val K_THEME = "lucent_theme_mode"
         private const val K_ACCENT = "lucent_accent"
@@ -196,5 +208,22 @@ class LucentPrefs(context: Context) {
                 val p = line.split("\t")
                 if (p.size < 3) null else RecentStream(unesc(p[0]), unesc(p[1]), p[2].toLongOrNull() ?: 0L)
             }
+    }
+}
+
+/** Bold, time-aware greeting. Never hard-codes a name; blank name greets plainly. */
+object GreetingLogic {
+    fun cleanName(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ").take(40)
+
+    fun greetingForHour(hour: Int, name: String): String {
+        val base = when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..20 -> "Good evening"
+            else -> "Good night"
+        }
+        val clean = cleanName(name)
+        return if (clean.isEmpty()) base else "$base, $clean"
     }
 }

@@ -60,6 +60,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.compose.ui.platform.ComposeView;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
@@ -110,7 +111,14 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
-public class PlayerActivity extends Activity {
+/**
+ * Must extend AppCompatActivity (a ComponentActivity): the Compose controls overlay
+ * (ComposeView, default since v0.199) requires a ViewTreeLifecycleOwner /
+ * SavedStateRegistryOwner from its host. As a plain android.app.Activity there was
+ * none, so Compose threw IllegalStateException on attach and the process died the
+ * moment any video was tapped ("Lucent has stopped", v0.199 device test).
+ */
+public class PlayerActivity extends AppCompatActivity {
 
     private PlayerListener playerListener;
     private BroadcastReceiver mReceiver;
@@ -1211,7 +1219,50 @@ public class PlayerActivity extends Activity {
         mPrefs.updateSubtitle(uri);
     }
 
+    private boolean classicControlsRetryTried = false;
+    private AlertDialog playbackFailureDialog;
+
+    /**
+     * Playback setup must never take the process down: any failure here becomes an
+     * in-app error with a recovery path (classic controls retry / back to library).
+     */
     public void initializePlayer() {
+        try {
+            initializePlayerInternal();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            showPlaybackFailure(t);
+        }
+    }
+
+    private void showPlaybackFailure(Throwable t) {
+        if (isFinishing() || isDestroyed()) return;
+        try { updateLoading(false); } catch (Throwable ignored) {}
+        if (playbackFailureDialog != null && playbackFailureDialog.isShowing()) return;
+        String detail = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Couldn't start playback")
+                .setMessage("Lucent hit a problem opening this video, but your library is safe.\n\n" + detail)
+                .setPositiveButton("Back to library", (d, i) -> finish());
+        if (mPrefs != null && mPrefs.useComposeControls && !classicControlsRetryTried) {
+            builder.setNegativeButton("Try classic controls", (d, i) -> {
+                classicControlsRetryTried = true;
+                mPrefs.useComposeControls = false;
+                androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+                        .edit().putBoolean("useComposeControls", false).apply();
+                initializePlayer();
+            });
+        } else if (!classicControlsRetryTried) {
+            builder.setNegativeButton("Retry", (d, i) -> {
+                classicControlsRetryTried = true;
+                initializePlayer();
+            });
+        }
+        playbackFailureDialog = builder.create();
+        playbackFailureDialog.show();
+    }
+
+    private void initializePlayerInternal() {
         boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
         haveMedia = mPrefs.mediaUri != null;
 
@@ -1254,9 +1305,19 @@ public class PlayerActivity extends Activity {
                         () -> mPrefs.mediaUri,
                         uri -> { mPrefs.updateSubtitle(uri); initializePlayer(); return kotlin.Unit.INSTANCE; },
                         () -> { loadSubtitleFile(mPrefs.mediaUri); return kotlin.Unit.INSTANCE; });
-                composeControlsBridge.attach();
-                composeControlsOverlay.setVisibility(View.VISIBLE);
-                playerView.setUseController(false);
+                try {
+                    composeControlsBridge.attach();
+                    composeControlsOverlay.setVisibility(View.VISIBLE);
+                    playerView.setUseController(false);
+                } catch (Throwable t) {
+                    // Controls must never block playback: fall back to classic controls.
+                    t.printStackTrace();
+                    composeControlsBridge = null;
+                    composeControlsOverlay.setVisibility(View.GONE);
+                    playerView.setUseController(true);
+                    Toast.makeText(this, "New controls unavailable — using classic controls",
+                            Toast.LENGTH_LONG).show();
+                }
             } else {
                 composeControlsOverlay.setVisibility(View.GONE);
                 playerView.setUseController(true);
@@ -1614,7 +1675,9 @@ public class PlayerActivity extends Activity {
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
-                    releasePlayer(false);
+                    // In-app error with recovery instead of silently tearing down.
+                    showPlaybackFailure(exoPlaybackException.getSourceException() != null
+                            ? exoPlaybackException.getSourceException() : exoPlaybackException);
                     return;
                 }
                 if (controllerVisible && controllerVisibleFully) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -218,7 +219,8 @@ fun LucentSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(Modifier.padding(bottom = 26.dp)) { content() }
+        // Clear of the navigation/gesture bar on every device.
+        Column(Modifier.navigationBarsPadding().padding(bottom = 26.dp)) { content() }
     }
 }
 

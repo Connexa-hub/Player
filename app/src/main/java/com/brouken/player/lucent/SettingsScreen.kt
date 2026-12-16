@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
@@ -77,7 +79,10 @@ fun SettingsScreen(
     onOpenEqualizer: () -> Unit,
     onOpenLegacySettings: () -> Unit,
     onReplayOnboarding: () -> Unit,
+    userName: String,
+    onNameChange: (String) -> Unit,
 ) {
+    var nameInput by remember { mutableStateOf(userName) }
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<String?>(null) }
     var backgroundPlay by remember { mutableStateOf(prefs.backgroundPlay) }
@@ -92,7 +97,7 @@ fun SettingsScreen(
     var composeControls by remember { mutableStateOf(legacyPrefs.useComposeControls) }
     var autoPip by remember { mutableStateOf(legacyPrefs.autoPiP) }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -106,6 +111,37 @@ fun SettingsScreen(
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
+            item { SectionTitle("Profile") }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Person, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.size(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("What should I call you?", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                if (nameInput.isBlank())
+                                    "No sign-in or account — Lucent greets you by this name, stored only on this phone"
+                                else GreetingLogic.greetingForHour(
+                                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+                                    nameInput,
+                                ),
+                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it; onNameChange(it) },
+                        label = { Text("Your name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             item { SectionTitle("Appearance") }
             item {
                 SettingRow(Icons.Filled.Brightness6, "Theme", themeMode.name) { sheet = "theme" }
@@ -237,9 +273,9 @@ fun SettingsScreen(
                 }
                 SettingRow(Icons.Filled.Tune, "Advanced playback settings",
                     "Decoder, file access, frame-rate matching and more") { onOpenLegacySettings() }
-                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.199 · Media3 · made for watching") {
+                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.200 · Media3 · made for watching") {
                     Toast.makeText(context,
-                        "Lucent 0.199 — flagship video player. Built on Media3/ExoPlayer.",
+                        "Lucent 0.200 — flagship video player. Built on Media3/ExoPlayer.",
                         Toast.LENGTH_LONG).show()
                 }
                 Spacer(Modifier.height(40.dp))

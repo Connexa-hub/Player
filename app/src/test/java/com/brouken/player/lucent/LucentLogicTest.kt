@@ -10,6 +10,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import com.brouken.player.PlayerActivity
+import androidx.activity.ComponentActivity
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -130,5 +132,73 @@ class LucentLogicTest {
             downloadedBytes = 500, totalBytes = 1000, speedBps = 100)
         assertEquals(0.5f, task.fraction, 0.001f)
         assertEquals(5L, task.etaSec)
+    }
+
+    @Test fun greetingUsesNameOnlyWhenSet() {
+        assertEquals("Good morning", GreetingLogic.greetingForHour(9, ""))
+        assertEquals("Good afternoon, Alex", GreetingLogic.greetingForHour(14, "  Alex  "))
+        assertEquals("Good evening, Mary Jane", GreetingLogic.greetingForHour(19, "Mary   Jane"))
+        assertEquals("Good night, Sam", GreetingLogic.greetingForHour(23, "Sam"))
+        assertEquals("", GreetingLogic.cleanName("   "))
+        assertEquals(40, GreetingLogic.cleanName("x".repeat(60)).length)
+    }
+
+    @Test fun analyticsComputesRealTotals() {
+        val videos = listOf(
+            VideoItem(1, Uri.parse("content://media/1"), "a", "Movies", 3_600_000, 2_000_000_000, 1920, 1080, 10, "video/mp4"),
+            VideoItem(2, Uri.parse("content://media/2"), "b", "Movies", 600_000, 500_000_000, 1080, 1920, 20, "video/mp4"),
+            VideoItem(3, Uri.parse("content://media/3"), "c", "Lectures", 1_200_000, 250_000_000, 1280, 720, 30, "video/mp4"),
+        )
+        val history = listOf(
+            HistorySnapshot("content://media/1", "a", 3_600_000, 1_800_000, 100, 3, true),
+            HistorySnapshot("content://media/2", "b", 600_000, 595_000, 200, 1, false),
+            HistorySnapshot("content://media/9", "gone", 60_000, 30_000, 300, 2, true),
+        )
+        val data = AnalyticsLogic.compute(
+            videos, history, emptyList(),
+            listOf(DownloadTask("d", "https://x/v.mp4", "v.mp4", state = DownloadState.DONE)),
+            listOf(ConvertTask("c", "a", ConvertPreset.SMALLER_720, state = ConvertState.RUNNING)),
+            bookmarksCount = 4, recentStreamsCount = 2,
+        )
+        assertEquals(3, data.totalVideos)
+        assertEquals(2_750_000_000L, data.totalSizeBytes)
+        assertEquals(5_400_000L, data.totalDurationMs)
+        assertEquals(2, data.folderCount)
+        assertEquals(1, data.continueWatchingCount)
+        assertEquals(2, data.favouritesCount)
+        assertEquals(1, data.finishedCount)
+        assertEquals(6, data.totalPlays)
+        assertEquals(2_425_000L, data.progressMs)
+        assertEquals(1, data.downloadsDoneThisSession)
+        assertEquals(1, data.conversionsActive)
+        // Portrait 1080x1920 counts as 1080p, not 1440p.
+        assertEquals(listOf(ResolutionStat("1080p", 2), ResolutionStat("720p", 1)), data.resolutions)
+        assertEquals("Movies", data.topFolders[0].name)
+        assertEquals(2, data.topFolders[0].count)
+        assertEquals(listOf(2L, 1L), data.recentlyWatched.map { it.id })
+        assertEquals("1h 30m", AnalyticsLogic.formatTotalDuration(5_400_000))
+        assertEquals("45m", AnalyticsLogic.formatTotalDuration(2_700_000))
+        assertEquals("1080p", AnalyticsLogic.resolutionBucket(1080, 1920))
+        assertEquals("Unknown", AnalyticsLogic.resolutionBucket(0, 0))
+    }
+
+    @Test fun analyticsEmptyState() {
+        val data = AnalyticsLogic.compute(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0, 0)
+        assertEquals(0, data.totalVideos)
+        assertTrue(data.resolutions.isEmpty())
+        assertTrue(data.topFolders.isEmpty())
+        assertEquals("0m", AnalyticsLogic.formatTotalDuration(0))
+    }
+
+    /**
+     * Regression for the v0.199 crash-on-play: the Compose controls overlay needs a
+     * ViewTreeLifecycleOwner, which only a ComponentActivity host provides. If
+     * PlayerActivity ever goes back to a plain Activity, tapping any video crashes.
+     */
+    @Test fun playerActivityProvidesComposeLifecycleOwner() {
+        assertTrue(
+            "PlayerActivity must extend ComponentActivity for Compose controls",
+            ComponentActivity::class.java.isAssignableFrom(PlayerActivity::class.java),
+        )
     }
 }

@@ -8,6 +8,17 @@ It uses ExoPlayer's ``ffmpeg`` extension with [all its audio formats](https://ex
 
 It properly syncs audio with video track when using Bluetooth earphones/speaker.
 
+## What's new in v0.200
+
+ * **Crash-on-play fixed** — the player host now provides the lifecycle owner the Compose
+   controls require; playback failures show an in-app error with recovery instead of closing
+ * **Status-bar overflow fixed** — every screen respects status/navigation bar insets
+ * **Personal greeting** — onboarding asks what to call you (no sign-in/account; stored only
+   on your phone, editable in Settings → Profile) and Home greets you boldly by name
+ * **Analytics** — real library numbers on Home and a full Analytics screen: totals, size,
+   duration, continue watching, favourites, plays, downloads/conversions, quality mix and
+   top folders, each card opening its filtered view
+
 ## Lucent flagship experience (v0.199)
 
 Lucent opens to a real library home — never a bare file chooser:
