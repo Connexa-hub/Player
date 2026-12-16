@@ -108,6 +108,10 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (!PlayerActivity.gesturesEnabled && !PlayerActivity.locked) {
+            // Gestures off in Settings: plain tap handling only.
+            return super.onTouchEvent(ev);
+        }
         if (PlayerActivity.restoreControllerTimeout) {
             setControllerShowTimeoutMs(PlayerActivity.CONTROLLER_TIMEOUT);
             PlayerActivity.restoreControllerTimeout = false;

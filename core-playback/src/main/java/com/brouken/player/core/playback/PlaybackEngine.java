@@ -13,6 +13,9 @@ import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -63,6 +66,18 @@ public final class PlaybackEngine {
     public static Result createPlayer(@NonNull Context context,
                                        @NonNull PlaybackConfig config,
                                        @NonNull CaptioningManager captioningManager) {
+        return createPlayer(context, config, captioningManager, new AudioProcessor[0]);
+    }
+
+    /**
+     * @param audioProcessors extra processors inserted into the audio sink chain
+     *                        (e.g. Lucent's graphic equalizer). Processors whose
+     *                        {@code isActive()} is false are bypassed by ExoPlayer.
+     */
+    public static Result createPlayer(@NonNull Context context,
+                                       @NonNull PlaybackConfig config,
+                                       @NonNull CaptioningManager captioningManager,
+                                       @NonNull AudioProcessor... audioProcessors) {
         DefaultTrackSelector trackSelector = buildTrackSelector(context, config, captioningManager);
 
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
@@ -70,7 +85,17 @@ public final class PlaybackEngine {
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
                 .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE);
 
-        RenderersFactory renderersFactory = new DefaultRenderersFactory(context)
+        RenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
+                                               boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(audioProcessors)
+                        .build();
+            }
+        }
                 .setExtensionRendererMode(config.decoderPriority())
                 .setMapDV7ToHevc(config.mapDolbyVision7ToHevc());
 

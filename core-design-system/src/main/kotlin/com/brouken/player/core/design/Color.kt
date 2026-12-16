@@ -92,12 +92,12 @@ private val LightScheme: ColorScheme = lightColorScheme(
  * needs [LocalContext] to read the platform's Material You palette.
  */
 @androidx.compose.runtime.Composable
-fun playerColorScheme(mode: PlayerThemeMode): ColorScheme {
+fun playerColorScheme(mode: PlayerThemeMode, accent: Color? = null): ColorScheme {
     val context = LocalContext.current
     val isSystemDark = (context.resources.configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
-    return when (mode) {
+    val base = when (mode) {
         PlayerThemeMode.System -> systemColorScheme(isSystemDark)
         PlayerThemeMode.Dark -> DarkScheme
         PlayerThemeMode.Amoled -> AmoledScheme
@@ -109,6 +109,17 @@ fun playerColorScheme(mode: PlayerThemeMode): ColorScheme {
             DarkScheme
         }
     }
+    // User accent recolours the interactive layer (primary/secondary/tertiary + containers)
+    // while backgrounds stay curated per mode, so any accent stays readable in light and dark.
+    return if (accent == null) base else base.copy(
+        primary = accent,
+        secondary = accent,
+        tertiary = accent,
+        primaryContainer = accent.copy(alpha = 0.22f),
+        onPrimaryContainer = base.onBackground,
+        secondaryContainer = accent.copy(alpha = 0.18f),
+        onSecondaryContainer = base.onBackground,
+    )
 }
 
 /** Pure resolution of [PlayerThemeMode.System], kept separate so it is unit-testable. */

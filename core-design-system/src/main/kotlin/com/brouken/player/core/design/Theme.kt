@@ -18,9 +18,10 @@ import androidx.compose.runtime.Composable
 @Composable
 fun PlayerTheme(
     mode: PlayerThemeMode = PlayerThemeMode.Dark,
+    accent: androidx.compose.ui.graphics.Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = playerColorScheme(mode)
+    val colorScheme = playerColorScheme(mode, accent)
     MaterialTheme(
         colorScheme = colorScheme,
         typography = PlayerTypography.asMaterialTypography(),

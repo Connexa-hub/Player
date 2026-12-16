@@ -89,6 +89,9 @@ import androidx.media3.ui.TimeBar;
 
 import com.brouken.player.core.library.HistoryRecorder;
 import com.brouken.player.core.playback.MediaItemFactory;
+import com.brouken.player.lucent.BackgroundPlaybackService;
+import com.brouken.player.lucent.EqualizerEngine;
+import com.brouken.player.lucent.LucentPrefs;
 import com.brouken.player.core.playback.MediaItemParams;
 import com.brouken.player.core.playback.PlaybackConfig;
 import com.brouken.player.core.playback.PlaybackEngine;
@@ -177,6 +180,25 @@ public class PlayerActivity extends Activity {
     private Uri nextUri;
     private static boolean isTvBox;
     public static boolean locked = false;
+    public static boolean gesturesEnabled = true;
+    private java.util.ArrayList<String> queueUris;
+    private java.util.ArrayList<String> queueTitles;
+    private int queueIndex = -1;
+    private boolean backgroundActive = false;
+
+    /** Called from the background-play notification's Stop action. */
+    public static void stopBackgroundPlayback() {
+        if (player != null) player.pause();
+    }
+
+    private void readLucentExtras(Intent intent) {
+        if (intent == null) return;
+        queueUris = intent.getStringArrayListExtra("lucent_queue_uris");
+        queueTitles = intent.getStringArrayListExtra("lucent_queue_titles");
+        queueIndex = intent.getIntExtra("lucent_queue_index", -1);
+        String lucentTitle = intent.getStringExtra("lucent_title");
+        if (lucentTitle != null && apiTitle == null) apiTitle = lucentTitle;
+    }
     private Thread nextUriThread;
     public Thread frameRateSwitchThread;
 
@@ -216,6 +238,7 @@ public class PlayerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         // Rotate ASAP, before super/inflating to avoid glitches with activity launch animation
         mPrefs = new Prefs(this);
+        gesturesEnabled = new LucentPrefs(this).getGesturesEnabled();
         Utils.setOrientation(this, mPrefs.orientation);
 
         super.onCreate(savedInstanceState);
@@ -244,6 +267,7 @@ public class PlayerActivity extends Activity {
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         }
 
+        readLucentExtras(getIntent());
         final Intent launchIntent = getIntent();
         final String action = launchIntent.getAction();
         final String type = launchIntent.getType();
@@ -725,7 +749,14 @@ public class PlayerActivity extends Activity {
             playerView.removeCallbacks(barsHider);
             Utils.toggleSystemUi(this, playerView, true);
         }
-        initializePlayer();
+        if (backgroundActive && player != null) {
+            // Returning from background play: keep the same player, re-attach surface.
+            backgroundActive = false;
+            BackgroundPlaybackService.Companion.stop(this);
+            playerView.setPlayer(player);
+        } else {
+            initializePlayer();
+        }
         updateButtonRotation();
     }
 
@@ -748,6 +779,15 @@ public class PlayerActivity extends Activity {
     public void onStop() {
         super.onStop();
         alive = false;
+        if (player != null && player.isPlaying() && Build.VERSION.SDK_INT >= 24 && !isInPictureInPictureMode()
+                && new LucentPrefs(this).getBackgroundPlay()) {
+            backgroundActive = true;
+            String title = player.getMediaMetadata() != null
+                    && player.getMediaMetadata().title != null
+                    ? player.getMediaMetadata().title.toString() : null;
+            BackgroundPlaybackService.Companion.start(this, title);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             playerView.removeCallbacks(barsHider);
         }
@@ -790,6 +830,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        readLucentExtras(intent);
 
         if (intent != null) {
             final String action = intent.getAction();
@@ -1183,8 +1224,10 @@ public class PlayerActivity extends Activity {
 
         final CaptioningManager captioningManager = (CaptioningManager) getSystemService(Context.CAPTIONING_SERVICE);
         final PlaybackConfig playbackConfig = new PrefsPlaybackConfig(mPrefs, Utils.getDeviceLanguages());
+        EqualizerEngine.INSTANCE.syncFromPrefs(this);
         final PlaybackEngine.Result engineResult =
-                PlaybackEngine.createPlayer(this, playbackConfig, captioningManager);
+                PlaybackEngine.createPlayer(this, playbackConfig, captioningManager,
+                        EqualizerEngine.INSTANCE.getProcessor());
 
         trackSelector = engineResult.trackSelector;
         player = engineResult.player;
@@ -1204,7 +1247,13 @@ public class PlayerActivity extends Activity {
         ComposeView composeControlsOverlay = findViewById(R.id.compose_controls_overlay);
         if (composeControlsOverlay != null) {
             if (mPrefs.useComposeControls) {
-                composeControlsBridge = new ComposeControlsBridge(composeControlsOverlay, player);
+                composeControlsBridge = new ComposeControlsBridge(composeControlsOverlay, player,
+                        trackSelector, playerView, this,
+                        () -> { if (Build.VERSION.SDK_INT >= 26) enterPiP(); return kotlin.Unit.INSTANCE; },
+                        () -> { cycleResizeMode(); return kotlin.Unit.INSTANCE; },
+                        () -> mPrefs.mediaUri,
+                        uri -> { mPrefs.updateSubtitle(uri); initializePlayer(); return kotlin.Unit.INSTANCE; },
+                        () -> { loadSubtitleFile(mPrefs.mediaUri); return kotlin.Unit.INSTANCE; });
                 composeControlsBridge.attach();
                 composeControlsOverlay.setVisibility(View.VISIBLE);
                 playerView.setUseController(false);
@@ -1250,7 +1299,29 @@ public class PlayerActivity extends Activity {
             }
             MediaItem mediaItem = MediaItemFactory.create(
                     new MediaItemParams(mPrefs.mediaUri, mPrefs.mediaType, title, subtitleConfigurations));
-            player.setMediaItem(mediaItem, mPrefs.getPosition());
+            if (queueUris != null && queueUris.size() > 1 && queueIndex >= 0
+                    && queueIndex < queueUris.size()) {
+                java.util.List<MediaItem> queueItems = new java.util.ArrayList<>();
+                for (int i = 0; i < queueUris.size(); i++) {
+                    String qTitle = queueTitles != null && i < queueTitles.size()
+                            ? queueTitles.get(i) : null;
+                    if (i == queueIndex) {
+                        queueItems.add(mediaItem);
+                    } else {
+                        queueItems.add(MediaItemFactory.create(new MediaItemParams(
+                                Uri.parse(queueUris.get(i)), null, qTitle, null)));
+                    }
+                }
+                long startPos = new LucentPrefs(this).getAutoResume() ? mPrefs.getPosition() : 0L;
+                player.setMediaItems(queueItems, queueIndex, startPos);
+            } else {
+                long startPos = new LucentPrefs(this).getAutoResume() ? mPrefs.getPosition() : 0L;
+                player.setMediaItem(mediaItem, startPos);
+            }
+            float defaultSpeed = new LucentPrefs(this).getDefaultSpeed();
+            if (defaultSpeed != 1f) {
+                player.setPlaybackSpeed(defaultSpeed);
+            }
 
             try {
                 HistoryRecorder.getInstance(this).recordAsync(
@@ -1921,9 +1992,18 @@ public class PlayerActivity extends Activity {
                     userStyle.hasEdgeColor() ? userStyleCompat.edgeColor : Color.BLACK,
                     Typeface.create(userStyleCompat.typeface != null ? userStyleCompat.typeface : Typeface.DEFAULT,
                             mPrefs.subtitleStyleBold ? Typeface.BOLD : Typeface.NORMAL));
-            subtitleView.setStyle(captionStyle);
+            LucentPrefs lucentPrefs = new LucentPrefs(context);
+            CaptionStyleCompat lucentStyle = new CaptionStyleCompat(
+                    (int) lucentPrefs.getSubtitleColorArgb(),
+                    lucentPrefs.getSubtitleBackground() ? 0xB3000000 : Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                    Color.BLACK,
+                    captionStyle.typeface);
+            subtitleView.setStyle(lucentStyle);
             subtitleView.setApplyEmbeddedStyles(mPrefs.subtitleStyleEmbedded);
-            subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
+            subtitleView.setBottomPaddingFraction(lucentPrefs.getSubtitleBottomPadding());
+            subtitlesScale = subtitlesScale * lucentPrefs.getSubtitleScale();
         }
         setSubtitleTextSize();
     }
@@ -2238,6 +2318,19 @@ public class PlayerActivity extends Activity {
             playerView.setScale(1.f);
             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         }
+        updatebuttonAspectRatioIcon();
+    }
+
+    /** Cycle Fit -> Fill -> Zoom, used by the Compose controls. */
+    public void cycleResizeMode() {
+        int mode = playerView.getResizeMode();
+        int next = mode == AspectRatioFrameLayout.RESIZE_MODE_FIT
+                ? AspectRatioFrameLayout.RESIZE_MODE_FILL
+                : mode == AspectRatioFrameLayout.RESIZE_MODE_FILL
+                ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        playerView.setResizeMode(next);
+        mPrefs.resizeMode = next;
         updatebuttonAspectRatioIcon();
     }
 

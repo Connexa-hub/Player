@@ -8,6 +8,26 @@ It uses ExoPlayer's ``ffmpeg`` extension with [all its audio formats](https://ex
 
 It properly syncs audio with video track when using Bluetooth earphones/speaker.
 
+## Lucent flagship experience (v0.199)
+
+Lucent opens to a real library home — never a bare file chooser:
+
+ * **Onboarding** — clean animated welcome, accent/theme personalisation, contextual permission ask
+ * **Library home** — pill icon tabs (Home / Videos / Folders / Downloads / Stream), continue
+   watching, favourites, folders, search, sort, grid/list, thumbnails with duration/resolution badges
+ * **Player** — glass Compose controls with bottom sheets, gestures, fine speed control, A–B loop,
+   sleep timer, bookmarks & timestamp notes, screenshot, stats-for-nerds, queue playback, PiP,
+   background audio play, lock controls, and a 10-band equalizer wired into the real audio pipeline
+ * **Streaming** — paste-and-play HLS/DASH/RTSP/direct links, with recent-streams history
+ * **Downloader** — direct media files (pause/resume) and unencrypted VOD HLS, with progress/speed/ETA.
+   No DRM circumvention or site ripping
+ * **Converter** — fast hardware-accelerated converting via Media3 Transformer: MP4 at original/720p/
+   480p/360p or audio-only M4A, saved to Movies/Lucent
+ * **Subtitles** — online lookup via OpenSubtitles (add your free API key in Settings → Subtitles),
+   local subtitle attach, styling (size/colour/background/position) and timing offset
+ * **Design** — minimalist, fluid, Material 3 with spring transitions, system light/dark/AMOLED/dynamic
+   themes and a user accent colour that recolours the whole app
+
 ## Supported formats
 
  * **Audio**: Vorbis, Opus, FLAC, ALAC, PCM/WAVE (μ-law, A-law), MP1, MP2, MP3, AMR (NB, WB), AAC (LC, ELD, HE; xHE on Android 9+), AC-3, E-AC-3, DTS, DTS-HD, TrueHD, IAMF, MPEG-H

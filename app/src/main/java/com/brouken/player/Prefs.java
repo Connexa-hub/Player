@@ -16,7 +16,7 @@ import java.io.ObjectOutputStream;
 import java.util.LinkedHashMap;
 import java.util.Set;
 
-class Prefs {
+public class Prefs {
     // Previously used
     // private static final String PREF_KEY_AUDIO_TRACK = "audioTrack";
     // private static final String PREF_KEY_AUDIO_TRACK_FFMPEG = "audioTrackFfmpeg";
@@ -86,7 +86,7 @@ class Prefs {
      * new surface reaches parity with the legacy controls (gestures, track-selection menus,
      * subtitle styling, PiP, etc. are not yet wired to it).
      */
-    public boolean useComposeControls = false;
+    public boolean useComposeControls = true;
     /**
      * Persisted 10-band graphic EQ state. {@code equalizerEnabled} gates whether
      * {@code core-audio-dsp}'s processor is active at all; {@code equalizerBandGainsDb} holds one
