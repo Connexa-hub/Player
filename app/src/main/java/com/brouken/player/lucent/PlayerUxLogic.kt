@@ -225,3 +225,36 @@ object AudioBoostLogic {
         return if (nightMode) (base + 300).coerceAtMost(900) else base
     }
 }
+
+/**
+ * Anchored player bottom layout (v0.202): the tools chip row lives in a
+ * reserved slot of fixed height BELOW the seekbar/time/handle, so expanding
+ * or collapsing tools can never move the seekbar (v0.201 reflowed it to
+ * mid-screen). Total bottom-bar height is identical in both states and the
+ * reserved slot is transparent when collapsed, so subtitles above the
+ * seekbar stay clear either way.
+ */
+object ToolsLayoutLogic {
+    const val TOOLS_SLOT_HEIGHT_DP = 52
+    /** Bottom-bar content height excluding system insets; same expanded or not. */
+    fun bottomBarHeightDp(toolsExpanded: Boolean): Int =
+        SEEKBAR_DP + TIME_ROW_DP + HANDLE_ROW_DP + TOOLS_SLOT_HEIGHT_DP + PADDING_DP
+    const val SEEKBAR_DP = 48
+    const val TIME_ROW_DP = 20
+    const val HANDLE_ROW_DP = 32
+    const val PADDING_DP = 28
+    /** Seekbar distance from the bottom edge; invariant to tools state. */
+    fun seekbarBottomOffsetDp(toolsExpanded: Boolean): Int =
+        bottomBarHeightDp(toolsExpanded) - SEEKBAR_DP
+}
+
+/**
+ * Build-time secret resolution (mirrors app/build.gradle): an explicit
+ * property wins, then the environment (GitHub Actions secret), then a safe
+ * fallback (Google preview ad units / blank). Committed values never win
+ * because there are none.
+ */
+object BuildSecretsLogic {
+    fun resolve(property: String?, env: String?, fallback: String): String =
+        listOf(property, env).firstOrNull { !it.isNullOrBlank() }?.trim() ?: fallback
+}

@@ -61,7 +61,7 @@ object OpenSubtitlesProvider : SubtitleProvider {
         client.newCall(request(prefs, "$BASE/subtitles$params").build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException(
                 when (resp.code) {
-                    401, 403 -> "OpenSubtitles rejected the API key — check it in Settings"
+                    401, 403 -> "OpenSubtitles didn't accept that key — check it in Settings → Subtitles"
                     429 -> "OpenSubtitles rate limit hit — try again shortly"
                     else -> "Subtitle search failed (${resp.code})"
                 }

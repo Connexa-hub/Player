@@ -8,6 +8,27 @@ It uses ExoPlayer's ``ffmpeg`` extension with [all its audio formats](https://ex
 
 It properly syncs audio with video track when using Bluetooth earphones/speaker.
 
+## What's new in v0.202
+
+ * **Equalizer fixed for real** — the processor could never enter Media3's audio chain
+   (`isActive()` gated on a format only `configure()` sets, and the chain only configures
+   active processors) and rejected float PCM. It now stays in-chain with internal bypass,
+   handles 16-bit and float PCM, and bands/presets/toggle apply live, mid-playback
+ * **Seekbar stays anchored** — tools expand into a reserved slot below the seekbar, so
+   toggling them never shifts the seekbar or covers subtitles
+ * **Settings in pill tabs** — Appearance, Playback, Subtitles, Downloads, Privacy,
+   Premium, Advanced, with settings search
+ * **Private Vault** — fingerprint/screen-lock protected, AES-256-GCM encrypted videos
+   hidden from library, gallery and history; decrypt-streamed playback with seeking,
+   auto-lock, restore to library. No cloud copy, no recovery if Lucent is uninstalled
+ * **Official download sources** — browse/search free, official collections (Internet
+   Archive, Wikimedia Commons, NASA, Blender open movies) and download or stream from them
+ * **Product-ready** — streamlined in-app wording, targetSdk 36, release minify/shrink,
+   secrets (AdMob, OpenSubtitles, signing) read from GitHub Actions secrets/env, never
+   committed. Owner guides: [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md),
+   [docs/ADMOB_SETUP.md](docs/ADMOB_SETUP.md), [docs/PLAY_STORE.md](docs/PLAY_STORE.md),
+   [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md)
+
 ## What's new in v0.201
 
  * **Single tap shows/hides everything** — tap the video to toggle top bar, transport,

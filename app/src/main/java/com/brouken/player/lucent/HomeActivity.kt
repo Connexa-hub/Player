@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
@@ -193,6 +194,7 @@ private fun LucentHome(
     var showOnboarding by remember { mutableStateOf(!prefs.onboardingDone) }
     var showSettings by remember { mutableStateOf(false) }
     var showAnalytics by remember { mutableStateOf(false) }
+    var showSources by remember { mutableStateOf(false) }
     var showPremium by remember { mutableStateOf(false) }
     var userName by remember { mutableStateOf(prefs.userName) }
     var namePromptDismissed by remember { mutableStateOf(prefs.namePromptDismissed) }
@@ -383,6 +385,39 @@ private fun LucentHome(
         }
     }
 
+    fun addToVault(item: VideoItem, move: Boolean) {
+        val key = VaultSession.keyOrNull()
+        if (key == null) {
+            android.widget.Toast.makeText(
+                context,
+                "Unlock the vault first, then choose ${if (move) "Move" else "Copy"} to Vault again",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            context.startActivity(Intent(context, VaultActivity::class.java))
+            return
+        }
+        scope.launch {
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    VaultStore(context).add(
+                        key, item.title, item.durationMs, item.sizeBytes, item.mimeType,
+                    ) { context.contentResolver.openInputStream(item.uri) }
+                }
+            }.onSuccess {
+                android.widget.Toast.makeText(
+                    context,
+                    if (move) "Moved to vault — removing the original" else "Copied to vault",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                if (move) deleteItem(item) else refreshKey++
+            }.onFailure {
+                android.widget.Toast.makeText(
+                    context, "Vault failed: ${it.message}", android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
     if (showOnboarding) {
         Onboarding(
             prefs = prefs,
@@ -403,6 +438,37 @@ private fun LucentHome(
         return
     }
 
+    if (showSources) {
+        BackHandler { showSources = false }
+        OfficialSourcesScreen(
+            onBack = { showSources = false },
+            onStream = { url, title -> showSources = false; play(Uri.parse(url), title) },
+            onDownload = { url ->
+                DownloadEngine.enqueue(context, url)
+                showSources = false; tab = HomeTab.DOWNLOADS
+            },
+        )
+        // Item sheets still work from sources.
+        sheetItem?.let { item ->
+            VideoActionsSheet(
+                item = item,
+                isFavorite = historyByUri[item.uri.toString()]?.isFavorite == true,
+                onDismiss = { sheetItem = null },
+                onPlay = { sheetItem = null; playItem(item) },
+                onPlayQueue = { sheetItem = null; playQueue(item) },
+                onToggleFavorite = { sheetItem = null },
+                onConvert = { sheetItem = null; convertItem = item },
+                onSubtitles = { sheetItem = null; subtitleItem = item },
+                onShare = { sheetItem = null },
+                onDetails = { sheetItem = null; detailsItem = item },
+                onDelete = { sheetItem = null; deleteItem(item) },
+                onMoveToVault = { sheetItem = null; addToVault(item, move = true) },
+                onCopyToVault = { sheetItem = null; addToVault(item, move = false) },
+            )
+        }
+        return
+    }
+
     if (showSettings) {
         BackHandler { showSettings = false }
         SettingsScreen(
@@ -417,6 +483,7 @@ private fun LucentHome(
             onReplayOnboarding = { showSettings = false; showOnboarding = true },
             userName = userName,
             onNameChange = { userName = it; prefs.userName = it },
+            onOpenVault = { context.startActivity(Intent(context, VaultActivity::class.java)) },
         )
         return
     }
@@ -475,6 +542,8 @@ private fun LucentHome(
                 },
                 onDetails = { sheetItem = null; detailsItem = item },
                 onDelete = { sheetItem = null; deleteItem(item) },
+                onMoveToVault = { sheetItem = null; addToVault(item, move = true) },
+                onCopyToVault = { sheetItem = null; addToVault(item, move = false) },
             )
         }
         convertItem?.let { item ->
@@ -527,6 +596,7 @@ private fun LucentHome(
                     watchLaterItems = videos.filter { it.uri.toString() in prefs.watchLater() },
                     onOpenPremium = { showPremium = true },
                     onOpenAnalytics = { showAnalytics = true },
+                    onOpenVault = { context.startActivity(Intent(context, VaultActivity::class.java)) },
                     onOpenContinueWatching = { openFiltered(VideoFilter.CONTINUE) },
                     onOpenFavourites = { openFiltered(VideoFilter.FAVOURITES) },
                 )
@@ -571,6 +641,7 @@ private fun LucentHome(
                 HomeTab.STREAM -> StreamTab(
                     prefs = prefs,
                     refreshKey = refreshKey,
+                    onOpenSources = { showSources = true },
                     onPlayStream = { url, drmLicenseUrl, drmHeaders ->
                         prefs.addRecentStream(url, streamTitle(url), drmLicenseUrl, drmHeaders)
                         refreshKey++
@@ -631,6 +702,8 @@ private fun LucentHome(
             },
             onDetails = { sheetItem = null; detailsItem = item },
             onDelete = { sheetItem = null; deleteItem(item) },
+                onMoveToVault = { sheetItem = null; addToVault(item, move = true) },
+                onCopyToVault = { sheetItem = null; addToVault(item, move = false) },
         )
     }
     convertItem?.let { item ->
@@ -819,6 +892,7 @@ private fun HomeTabContent(
     watchLaterItems: List<VideoItem>,
     onOpenPremium: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenVault: () -> Unit = {},
     onOpenContinueWatching: () -> Unit,
     onOpenFavourites: () -> Unit,
 ) {
@@ -899,6 +973,7 @@ private fun HomeTabContent(
                 QuickAction(Icons.Filled.Transform, "Convert") { onGoTab(HomeTab.VIDEOS) }
                 QuickAction(Icons.Filled.Subtitles, "Subtitles") { onGoTab(HomeTab.VIDEOS) }
                 QuickAction(Icons.Filled.Tune, "Equalizer") { onOpenEqualizer() }
+                QuickAction(Icons.Filled.Lock, "Vault") { onOpenVault() }
             }
             if (showNamePrompt) {
                 Surface(

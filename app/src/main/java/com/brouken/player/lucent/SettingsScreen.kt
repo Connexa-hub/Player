@@ -3,6 +3,10 @@ package com.brouken.player.lucent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -88,6 +92,7 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit,
     userName: String,
     onNameChange: (String) -> Unit,
+    onOpenVault: () -> Unit = {},
 ) {
     var nameInput by remember { mutableStateOf(userName) }
     val context = LocalContext.current
@@ -117,6 +122,9 @@ fun SettingsScreen(
     var admobRewarded by remember { mutableStateOf(prefs.admobRewardedUnit) }
     var premiumProduct by remember { mutableStateOf(prefs.premiumProductId) }
     var showPremium by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
+    var searchQuery by remember { mutableStateOf("") }
+    var vaultAutoLock by remember { mutableStateOf(prefs.vaultAutoLockMinutes) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(
@@ -132,6 +140,48 @@ fun SettingsScreen(
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery, onValueChange = { searchQuery = it },
+                        label = { Text("Search settings") }, singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (searchQuery.isNotBlank()) {
+                        SettingsSearchIndex.filter {
+                            it.first.contains(searchQuery.trim(), ignoreCase = true)
+                        }.take(8).forEach { (label, target) ->
+                            SettingRow(Icons.Filled.Search, label, target.label) {
+                                tab = target; searchQuery = ""
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsTab.entries.forEach { entry ->
+                        val selected = tab == entry
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.pressScale { tab = entry },
+                        ) {
+                            Text(
+                                entry.label, fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (tab == SettingsTab.APPEARANCE) {
             item { SectionTitle("Profile") }
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
@@ -181,6 +231,8 @@ fun SettingsScreen(
                         ToolsVisibilityMode.REMEMBER_LAST -> "Remembers your last choice"
                     }) { sheet = "toolsmode" }
             }
+            }
+            if (tab == SettingsTab.PLAYBACK) {
             item { SectionTitle("Playback") }
             item {
                 SettingSwitchRow(Icons.Filled.PlayCircle, "Background play",
@@ -253,6 +305,8 @@ fun SettingsScreen(
                     onOpenEqualizer()
                 }
             }
+            }
+            if (tab == SettingsTab.SUBTITLES) {
             item { SectionTitle("Subtitles") }
             item {
                 SettingRow(Icons.Filled.Language, "Preferred language", prefs.subtitleLanguage.uppercase()) {
@@ -293,7 +347,7 @@ fun SettingsScreen(
                             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.size(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("OpenSubtitles API key", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("OpenSubtitles key (free)", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 if (osKey.isBlank()) "Free from opensubtitles.com — enables online subtitle search"
                                 else "Online subtitle search is enabled",
@@ -305,13 +359,15 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = osKey,
                         onValueChange = { osKey = it; prefs.openSubtitlesApiKey = it },
-                        label = { Text("API key") },
+                        label = { Text("Paste your key") },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
+            }
+            if (tab == SettingsTab.DOWNLOADS) {
             item { SectionTitle("Downloads & converting") }
             item {
                 SettingRow(Icons.Filled.Transform, "Default convert preset",
@@ -324,14 +380,39 @@ fun SettingsScreen(
                     Toast.makeText(context, "Conversions are published to Movies/Lucent", Toast.LENGTH_LONG).show()
                 }
             }
-            item { SectionTitle("Revenue") }
+            }
+            if (tab == SettingsTab.PRIVACY) {
+            item { SectionTitle("Private Vault") }
+            item {
+                SettingRow(Icons.Filled.Lock, "Open Private Vault",
+                    "Fingerprint or screen-lock protected, encrypted, hidden from library and gallery") {
+                    onOpenVault()
+                }
+                SettingRow(Icons.Filled.Lock, "Vault auto-lock",
+                    when (vaultAutoLock) {
+                        0 -> "Locks as soon as you leave the vault"
+                        1 -> "After 1 minute"
+                        else -> "After $vaultAutoLock minutes"
+                    }) { sheet = "vaultlock" }
+                SettingSwitchRow(Icons.Filled.VisibilityOff, "Private playback",
+                    "No history or resume position saved", incognito) { v ->
+                    incognito = v; prefs.incognitoPlayback = v
+                }
+                SettingRow(Icons.Filled.PrivacyTip, "Ad privacy choices",
+                    "Consent choices for ads in your region") {
+                    (context as? android.app.Activity)?.let { AdsManager.showPrivacyOptions(it) }
+                }
+            }
+            }
+            if (tab == SettingsTab.PREMIUM) {
+            item { SectionTitle("Premium & ads") }
             item {
                 SettingRow(Icons.Filled.Star, "Lucent Premium",
                     if (prefs.premiumOwned) "Active — ads removed, thank you"
                     else "Remove ads / support Lucent (Google Play)") { showPremium = true }
                 SettingSwitchRow(Icons.Filled.MonetizationOn, "Ads",
                     if (AdsConfig.usingTestUnits(prefs))
-                        "Test ads showing — paste your AdMob IDs below to earn"
+                        "Preview ads are showing — add your AdMob IDs below to start earning"
                     else "Your AdMob units are active", adsEnabled) { v ->
                     adsEnabled = v; prefs.adsEnabled = v
                 }
@@ -344,11 +425,11 @@ fun SettingsScreen(
                     interstitialAds = v; prefs.interstitialAdsEnabled = v
                 }
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("Your AdMob IDs (owner)", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Your AdMob IDs", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "Create the app + ad units in AdMob, paste them here. Blank = Google " +
-                            "test ads (earn nothing). The AdMob app ID also goes in the build " +
-                            "before Play release — see docs/MONETIZATION.md.",
+                        "Create your app and ad units in AdMob, then paste the IDs here. " +
+                            "Until then Lucent shows preview ads. The step-by-step guide " +
+                            "is in the project docs: ADMOB_SETUP.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -382,19 +463,22 @@ fun SettingsScreen(
                     (context as? android.app.Activity)?.let { AdsManager.showPrivacyOptions(it) }
                 }
             }
-            item { SectionTitle("More") }
+            }
+            if (tab == SettingsTab.ADVANCED) {
+            item { SectionTitle("Advanced") }
             item {
-                SettingRow(Icons.Filled.Bolt, "Replay welcome tour", "See the Lucent onboarding again") {
+                SettingRow(Icons.Filled.Bolt, "Replay welcome tour", "See the Lucent introduction again") {
                     onReplayOnboarding()
                 }
                 SettingRow(Icons.Filled.Tune, "Advanced playback settings",
-                    "Decoder, file access, frame-rate matching and more") { onOpenLegacySettings() }
-                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.201 · Media3 · made for watching") {
+                    "Decoder choice, file access, frame-rate matching and more") { onOpenLegacySettings() }
+                SettingRow(Icons.Filled.Info, "About Lucent", "Version 0.202 · made for watching") {
                     Toast.makeText(context,
-                        "Lucent 0.201 — flagship video player. Built on Media3/ExoPlayer.",
+                        "Lucent 0.202 — your videos, beautifully played.",
                         Toast.LENGTH_LONG).show()
                 }
                 Spacer(Modifier.height(40.dp))
+            }
             }
         }
     }
@@ -403,6 +487,16 @@ fun SettingsScreen(
         PremiumSheet(prefs = prefs, onDismiss = { showPremium = false })
     }
     when (sheet) {
+        "vaultlock" -> LucentSheet(onDismiss = { sheet = null }) {
+            SheetHeader("Vault auto-lock", "How long the vault stays open after you unlock it")
+            listOf(0 to "Immediately when I leave", 1 to "After 1 minute",
+                5 to "After 5 minutes", 15 to "After 15 minutes").forEach { (minutes, label) ->
+                SheetAction(Icons.Filled.Lock, label,
+                    if (vaultAutoLock == minutes) "Current" else null) {
+                    vaultAutoLock = minutes; prefs.vaultAutoLockMinutes = minutes; sheet = null
+                }
+            }
+        }
         "toolsmode" -> LucentSheet(onDismiss = { sheet = null }) {
             SheetHeader("Tools row under seekbar",
                 "Keep subtitles clear, or keep every tool one glance away")
@@ -499,3 +593,49 @@ fun SettingsScreen(
         }
     }
 }
+
+/** Settings grouped into pill tabs (v0.202) so nothing is one long scroll. */
+enum class SettingsTab(val label: String) {
+    APPEARANCE("Appearance"),
+    PLAYBACK("Playback"),
+    SUBTITLES("Subtitles"),
+    DOWNLOADS("Downloads"),
+    PRIVACY("Privacy"),
+    PREMIUM("Premium"),
+    ADVANCED("Advanced"),
+}
+
+/** Searchable setting names → the tab that holds them. */
+val SettingsSearchIndex: List<Pair<String, SettingsTab>> = listOf(
+    "Your name" to SettingsTab.APPEARANCE,
+    "Theme" to SettingsTab.APPEARANCE,
+    "Accent colour" to SettingsTab.APPEARANCE,
+    "Player controls" to SettingsTab.APPEARANCE,
+    "Tools row" to SettingsTab.APPEARANCE,
+    "Background play" to SettingsTab.PLAYBACK,
+    "Picture-in-picture" to SettingsTab.PLAYBACK,
+    "Mini-player" to SettingsTab.PLAYBACK,
+    "Night mode audio" to SettingsTab.PLAYBACK,
+    "Audio boost" to SettingsTab.PLAYBACK,
+    "Auto-skip intros" to SettingsTab.PLAYBACK,
+    "Gestures" to SettingsTab.PLAYBACK,
+    "Resume" to SettingsTab.PLAYBACK,
+    "Default speed" to SettingsTab.PLAYBACK,
+    "Equalizer" to SettingsTab.PLAYBACK,
+    "Subtitle language" to SettingsTab.SUBTITLES,
+    "Subtitle size" to SettingsTab.SUBTITLES,
+    "Subtitle colour" to SettingsTab.SUBTITLES,
+    "Online subtitles" to SettingsTab.SUBTITLES,
+    "Convert preset" to SettingsTab.DOWNLOADS,
+    "Download location" to SettingsTab.DOWNLOADS,
+    "Private Vault" to SettingsTab.PRIVACY,
+    "Vault auto-lock" to SettingsTab.PRIVACY,
+    "Private playback" to SettingsTab.PRIVACY,
+    "Ad privacy choices" to SettingsTab.PRIVACY,
+    "Lucent Premium" to SettingsTab.PREMIUM,
+    "Ads" to SettingsTab.PREMIUM,
+    "AdMob IDs" to SettingsTab.PREMIUM,
+    "Welcome tour" to SettingsTab.ADVANCED,
+    "Advanced playback" to SettingsTab.ADVANCED,
+    "About Lucent" to SettingsTab.ADVANCED,
+)

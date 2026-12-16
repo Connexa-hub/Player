@@ -77,8 +77,11 @@ class EqualizerActivity : AppCompatActivity() {
                         prefs.updateEqualizer(enabled, gains.toFloatArray()); EqualizerEngine.apply(enabled, gains.toFloatArray())
                     },
                     onPresetSelected = { preset ->
+                        // Choosing a preset turns the equalizer on — otherwise the
+                        // tap looks like it did nothing (v0.201 feedback).
                         gains = preset.gainsDb.toList()
-                        prefs.updateEqualizer(enabled, gains.toFloatArray()); EqualizerEngine.apply(enabled, gains.toFloatArray())
+                        enabled = true
+                        prefs.updateEqualizer(true, gains.toFloatArray()); EqualizerEngine.apply(true, gains.toFloatArray())
                     },
                 )
             }

@@ -107,7 +107,7 @@ class LucentPrefs(context: Context) {
 
     /** User-supplied OpenSubtitles API key; empty = online lookup not enabled yet. */
     var openSubtitlesApiKey: String
-        get() = sp.getString(K_OS_KEY, "") ?: ""
+        get() = sp.getString(K_OS_KEY, "")?.ifBlank { com.brouken.player.BuildConfig.OPENSUBTITLES_API_KEY } ?: com.brouken.player.BuildConfig.OPENSUBTITLES_API_KEY
         set(v) = sp.edit().putString(K_OS_KEY, v.trim()).apply()
 
     var converterPreset: String
@@ -263,6 +263,11 @@ class LucentPrefs(context: Context) {
         sp.edit().putString(K_STREAMS, encodeStreams(recentStreams().filterNot { it.url == url })).apply()
     }
 
+    /** Minutes before the vault re-locks itself. 0 = lock as soon as you leave it. */
+    var vaultAutoLockMinutes: Int
+        get() = sp.getInt(K_VAULT_AUTOLOCK, 5)
+        set(v) = sp.edit().putInt(K_VAULT_AUTOLOCK, v.coerceIn(0, 60)).apply()
+
     companion object {
         private const val K_USER_NAME = "lucent_user_name"
         private const val K_NAME_DISMISSED = "lucent_name_prompt_dismissed"
@@ -305,6 +310,7 @@ class LucentPrefs(context: Context) {
         private const val K_PREMIUM_PRODUCT = "lucent_premium_product_id"
         private const val K_PREMIUM_OWNED = "lucent_premium_owned"
         private const val K_ADS_LAST_INTERSTITIAL = "lucent_ads_last_interstitial_ms"
+        private const val K_VAULT_AUTOLOCK = "lucent_vault_autolock_minutes"
 
         // Tab/newline separated with escaping — simple, dependency-free, testable.
         private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")

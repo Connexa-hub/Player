@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
@@ -264,6 +266,8 @@ fun VideoActionsSheet(
     onShare: () -> Unit,
     onDetails: () -> Unit,
     onDelete: () -> Unit,
+    onMoveToVault: () -> Unit = {},
+    onCopyToVault: () -> Unit = {},
 ) {
     LucentSheet(onDismiss) {
         Row(Modifier.padding(horizontal = 22.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,6 +297,10 @@ fun VideoActionsSheet(
         ) { onToggleWatchLater() }
         SheetAction(Icons.Filled.Transform, "Convert", "Smaller size, 720p/480p, or audio only — fast, hardware-accelerated") { onConvert() }
         SheetAction(Icons.Filled.Subtitles, "Subtitles", "Find online or attach a subtitle file") { onSubtitles() }
+        SheetAction(Icons.Filled.Lock, "Move to Vault",
+            "Encrypted and hidden from library and gallery") { onMoveToVault() }
+        SheetAction(Icons.Filled.LockOpen, "Copy to Vault",
+            "Keep the original, hide a copy in the vault") { onCopyToVault() }
         SheetAction(Icons.Filled.Share, "Share") { onShare() }
         SheetAction(Icons.Filled.Info, "Details") { onDetails() }
         SheetAction(Icons.Filled.Delete, "Delete", danger = true) { onDelete() }
@@ -428,7 +436,7 @@ fun SubtitlesSheet(
         Spacer(Modifier.height(16.dp))
         if (!configured) {
             Text(
-                "Online lookup uses OpenSubtitles, which needs a free API key. " +
+                "Online subtitle search uses OpenSubtitles, which needs a free key. " +
                     "Add yours once in Settings → Subtitles and search works right here. " +
                     "You can always attach a subtitle file from your phone.",
                 fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -436,7 +444,7 @@ fun SubtitlesSheet(
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Add API key", Icons.Filled.Subtitles) { onOpenSettings() }
+                PillButton("Add free key", Icons.Filled.Subtitles) { onOpenSettings() }
                 PillButton("Attach file", Icons.Filled.Folder, filled = false) { onAttachLocal() }
             }
         } else {
@@ -516,6 +524,7 @@ fun StreamTab(
     onPlayStream: (String, String, String) -> Unit,
     onDownloadStream: (String) -> Unit,
     refreshKey: Int,
+    onOpenSources: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -540,6 +549,24 @@ fun StreamTab(
                     Text("Stream anything", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("HLS, DASH, RTSP or a direct video link — paste it and play instantly.",
                         color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp)
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                    .pressScale(onOpenSources),
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Public, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Official sources", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                        Text("Free films from Internet Archive, NASA, Wikimedia and more — search, stream or download",
+                            fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             Column(Modifier.padding(horizontal = 20.dp)) {
