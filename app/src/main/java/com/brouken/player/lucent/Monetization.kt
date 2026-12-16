@@ -236,7 +236,7 @@ fun LibraryBannerAd(prefs: LucentPrefs, onboarding: Boolean = false) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (AdsLogic.isTestUnit(unit)) {
                 Spacer(Modifier.width(6.dp))
-                Text("· test ad — add your AdMob IDs in Settings → Revenue to earn",
+                Text("· preview ad — add your AdMob IDs in Settings → Premium to earn",
                     fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -261,7 +261,7 @@ class PremiumBilling(private val context: Context, private val prefs: LucentPref
                 if (result.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
                     purchases.forEach { handlePurchase(it) }
                 } else if (result.responseCode != BillingClient.BillingResponseCode.USER_CANCELED) {
-                    statusMessage = "Purchase didn't complete (${result.debugMessage.ifBlank { "try again" }})."
+                    statusMessage = "Purchase didn't complete. Please try again."
                 }
             }
             .enablePendingPurchases(

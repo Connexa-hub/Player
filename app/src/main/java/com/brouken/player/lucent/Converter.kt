@@ -128,7 +128,7 @@ object Converter {
                 ) {
                     update(id) {
                         it.copy(state = ConvertState.FAILED,
-                            error = exportException.message ?: "Conversion failed on this device/codec")
+                            error = exportException.message ?: "This video could not be converted on your phone. Try a different preset.")
                     }
                     transformers.remove(id)
                     runCatching { outFile.delete() }

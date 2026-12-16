@@ -6,28 +6,34 @@ plugins {
 
 android {
     namespace 'com.brouken.player'
-    compileSdk 35
+    compileSdk 36
     ndkVersion '21.4.7075529'
 
     defaultConfig {
         def abiFilter = project.findProperty("abiFilter")
         applicationId "com.lucent.player"
         minSdkVersion 21
-        targetSdkVersion 35
-        versionCode 201
+        targetSdkVersion 36
+        versionCode 202
         versionName "0.${versionCode}"
         archivesBaseName = "Lucent.v${versionName}"
-        // Revenue IDs: Google TEST units by default (earn nothing, labelled in-app).
-        // Owner release build: -PadmobAppId=ca-app-pub-...~... -PadmobBannerUnit=... etc.
-        // See docs/MONETIZATION.md. Runtime unit overrides live in Settings -> Revenue.
-        def admobAppId = project.findProperty("admobAppId") ?: "ca-app-pub-3940256099942544~3347511713"
-        def admobBanner = project.findProperty("admobBannerUnit") ?: "ca-app-pub-3940256099942544/6300978111"
-        def admobInterstitial = project.findProperty("admobInterstitialUnit") ?: "ca-app-pub-3940256099942544/1033173712"
-        def admobRewarded = project.findProperty("admobRewardedUnit") ?: "ca-app-pub-3940256099942544/5224354917"
+        // Secrets come from GitHub Actions secrets (env vars) or -P properties,
+        // never from committed values. See docs/GITHUB_SECRETS.md. When absent,
+        // Google preview/test ad units are used and earn nothing.
+        def secret = { prop, env, fallback ->
+            def v = project.findProperty(prop) ?: System.getenv(env)
+            (v != null && v.toString().trim().length() > 0) ? v.toString().trim() : fallback
+        }
+        def admobAppId = secret("admobAppId", "ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
+        def admobBanner = secret("admobBannerUnit", "ADMOB_BANNER_UNIT", "ca-app-pub-3940256099942544/6300978111")
+        def admobInterstitial = secret("admobInterstitialUnit", "ADMOB_INTERSTITIAL_UNIT", "ca-app-pub-3940256099942544/1033173712")
+        def admobRewarded = secret("admobRewardedUnit", "ADMOB_REWARDED_UNIT", "ca-app-pub-3940256099942544/5224354917")
+        def openSubtitlesKey = secret("openSubtitlesApiKey", "OPENSUBTITLES_API_KEY", "")
         buildConfigField "String", "ADMOB_APP_ID", "\"${admobAppId}\""
         buildConfigField "String", "ADMOB_BANNER_UNIT", "\"${admobBanner}\""
         buildConfigField "String", "ADMOB_INTERSTITIAL_UNIT", "\"${admobInterstitial}\""
         buildConfigField "String", "ADMOB_REWARDED_UNIT", "\"${admobRewarded}\""
+        buildConfigField "String", "OPENSUBTITLES_API_KEY", "\"${openSubtitlesKey}\""
         manifestPlaceholders = [admobAppId: admobAppId]
         if (abiFilter) {
             def abiCodeMap = ["x86": 1, "x86_64": 2, "armeabi-v7a": 3, "arm64-v8a": 4]
@@ -38,6 +44,17 @@ android {
         }
     }
     signingConfigs {
+        // Release signing from GitHub secrets / env / -P props (docs/GITHUB_SECRETS.md).
+        // Absent = unsigned release build (still assembles for verification).
+        def releaseKeystore = project.findProperty("releaseKeystoreFile") ?: System.getenv("RELEASE_KEYSTORE_PATH")
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword project.findProperty("releaseKeystorePassword") ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias project.findProperty("releaseKeyAlias") ?: System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword project.findProperty("releaseKeyPassword") ?: System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
         // Optional persistent debug key for test builds (kept outside the repo):
         //   ./gradlew assembleLatestUniversalDebug -PlucentDebugKeystore=/path/to/debug.keystore
         // Without the property, the standard per-machine debug key is used (CI unaffected).
@@ -52,9 +69,13 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            //proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // No signingConfig: builds will be unsigned
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def releaseKeystore = project.findProperty("releaseKeystoreFile") ?: System.getenv("RELEASE_KEYSTORE_PATH")
+            if (releaseKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     flavorDimensions "targetSdk", "distribution"
@@ -161,6 +182,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-ads:23.6.0'
     implementation 'com.google.android.ump:user-messaging-platform:3.1.0'
     implementation 'com.android.billingclient:billing:8.0.0'
+    implementation 'androidx.biometric:biometric:1.1.0'
     implementation project(path: ':doubletapplayerview')
     implementation project(path: ':android-file-chooser')
     implementation project(path: ':core-playback')

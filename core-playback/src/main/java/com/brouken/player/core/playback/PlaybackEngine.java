@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
@@ -78,6 +79,19 @@ public final class PlaybackEngine {
                                        @NonNull PlaybackConfig config,
                                        @NonNull CaptioningManager captioningManager,
                                        @NonNull AudioProcessor... audioProcessors) {
+        return createPlayer(context, config, captioningManager, null, audioProcessors);
+    }
+
+    /**
+     * @param dataSourceFactory optional factory routing custom schemes
+     *                          (Lucent's encrypted vault) to their DataSource;
+     *                          null uses the platform default.
+     */
+    public static Result createPlayer(@NonNull Context context,
+                                       @NonNull PlaybackConfig config,
+                                       @NonNull CaptioningManager captioningManager,
+                                       @Nullable DataSource.Factory dataSourceFactory,
+                                       @NonNull AudioProcessor... audioProcessors) {
         DefaultTrackSelector trackSelector = buildTrackSelector(context, config, captioningManager);
 
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
@@ -101,7 +115,9 @@ public final class PlaybackEngine {
 
         ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(context, renderersFactory)
                 .setTrackSelector(trackSelector)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(context, extractorsFactory));
+                .setMediaSourceFactory(dataSourceFactory != null
+                        ? new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+                        : new DefaultMediaSourceFactory(context, extractorsFactory));
 
         Map<String, String> basicAuthHeaders = buildBasicAuthHeaders(config.mediaUri());
         if (basicAuthHeaders != null) {

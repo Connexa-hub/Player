@@ -243,6 +243,7 @@ public class PlayerActivity extends AppCompatActivity {
                 || (drmLicenseUrl != null && !drmLicenseUrl.trim().isEmpty());
         expandMiniRequested = intent.getBooleanExtra("lucent_expand_mini", false);
         autoPiPRequested = intent.getBooleanExtra("lucent_auto_pip", false);
+        privatePlayback = intent.getBooleanExtra("lucent_private", false);
     }
     private Thread nextUriThread;
     public Thread frameRateSwitchThread;
@@ -348,7 +349,8 @@ public class PlayerActivity extends AppCompatActivity {
                     } else if (bundle.containsKey(API_TITLE)) {
                         apiAccessPartial = true;
                     }
-                    apiTitle = bundle.getString(API_TITLE);
+                    String bundleTitle = bundle.getString(API_TITLE);
+                    if (bundleTitle != null) apiTitle = bundleTitle;
                 }
 
                 mPrefs.updateMedia(this, uri, type);
@@ -1028,6 +1030,9 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    // TV remotes send KEYCODE_BACK as a key event; phones use the
+    // OnBackPressedDispatcher callback registered in onCreate (predictive back).
+    @android.annotation.SuppressLint("GestureBackNavigation")
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_MEDIA_PLAY:
@@ -1116,7 +1121,7 @@ public class PlayerActivity extends AppCompatActivity {
                         playerView.hideController();
                         return true;
                     } else {
-                        onBackPressed();
+                        getOnBackPressedDispatcher().onBackPressed();
                     }
                 }
                 break;
@@ -1383,6 +1388,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private boolean classicControlsRetryTried = false;
+    /** Vault playback: never record history/resume, whatever the global pref says. */
+    private boolean privatePlayback = false;
+    private boolean isPrivatePlayback() {
+        return privatePlayback || new LucentPrefs(this).getIncognitoPlayback();
+    }
     private AlertDialog playbackFailureDialog;
 
     /**
@@ -1439,6 +1449,7 @@ public class PlayerActivity extends AppCompatActivity {
         EqualizerEngine.INSTANCE.syncFromPrefs(this);
         final PlaybackEngine.Result engineResult =
                 PlaybackEngine.createPlayer(this, playbackConfig, captioningManager,
+                        new com.brouken.player.lucent.VaultAwareDataSourceFactory(this),
                         EqualizerEngine.INSTANCE.getProcessor());
 
         trackSelector = engineResult.trackSelector;
@@ -1519,11 +1530,11 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 long startPos = (new LucentPrefs(this).getAutoResume()
-                        && !new LucentPrefs(this).getIncognitoPlayback()) ? mPrefs.getPosition() : 0L;
+                        && !isPrivatePlayback()) ? mPrefs.getPosition() : 0L;
                 player.setMediaItems(queueItems, queueIndex, startPos);
             } else {
                 long startPos = (new LucentPrefs(this).getAutoResume()
-                        && !new LucentPrefs(this).getIncognitoPlayback()) ? mPrefs.getPosition() : 0L;
+                        && !isPrivatePlayback()) ? mPrefs.getPosition() : 0L;
                 player.setMediaItem(mediaItem, startPos);
             }
             float defaultSpeed = new LucentPrefs(this).getDefaultSpeed();
@@ -1532,7 +1543,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             try {
-                if (!new LucentPrefs(this).getIncognitoPlayback()) {
+                if (!isPrivatePlayback()) {
                     HistoryRecorder.getInstance(this).recordAsync(
                             mPrefs.mediaUri.toString(), title, 0L, mPrefs.getPosition(), true);
                 }
@@ -1623,7 +1634,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void savePlayer() {
-        if (new com.brouken.player.lucent.LucentPrefs(this).getIncognitoPlayback()) {
+        if (isPrivatePlayback()) {
             return; // private playback: save nothing
         }
         if (player != null) {

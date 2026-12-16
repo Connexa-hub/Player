@@ -18,6 +18,8 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -464,13 +466,20 @@ class ComposeControlsBridge(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        AnimatedVisibility(
+                        // Reserved fixed-height slot: expanding tools fades chips
+                        // into space that is always there, so the seekbar above
+                        // never moves (v0.201 shifted it to mid-screen).
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(com.brouken.player.lucent.ToolsLayoutLogic.TOOLS_SLOT_HEIGHT_DP.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = toolsExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = fadeIn() + slideInVertically { it / 2 },
+                            exit = fadeOut() + slideOutVertically { it / 2 },
                         ) {
                         Column {
-                        Spacer(Modifier.height(8.dp))
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -499,6 +508,7 @@ class ComposeControlsBridge(
                             }
                             Chip(Icons.Filled.BookmarkBorder, "Bookmarks") { sheet = "bookmarks" }
                             Chip(Icons.Filled.MoreVert, "Tools") { sheet = "tools" }
+                        }
                         }
                         }
                         }
