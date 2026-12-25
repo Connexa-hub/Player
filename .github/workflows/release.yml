@@ -1,0 +1,108 @@
+name: Release APK
+
+# Every push to main builds the test APK and publishes/updates the GitHub
+# Release for the app version in app/build.gradle (e.g. versionCode 203 ->
+# tag v0.203). A push that bumps the version creates that version's release;
+# a push at the same version refreshes the existing release asset.
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Gradle cache)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Read app version
+        id: version
+        run: |
+          CODE=$(grep -E '^\s*versionCode\s+[0-9]+' app/build.gradle | head -n 1 | grep -oE '[0-9]+' | head -n 1)
+          if [ -z "$CODE" ]; then
+            echo "Could not read versionCode from app/build.gradle"
+            exit 1
+          fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=0.$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v0.$CODE" >> "$GITHUB_OUTPUT"
+          echo "Lucent version 0.$CODE (versionCode $CODE), tag v0.$CODE"
+
+      - name: Build test APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleLatestUniversalDebug
+
+      - name: Stage APK asset
+        id: apk
+        run: |
+          APK=$(find app/build/outputs/apk -type f -iname '*debug*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No debug APK found under app/build/outputs/apk:"
+            find app/build/outputs/apk -type f 2>/dev/null || true
+            exit 1
+          fi
+          ASSET="Lucent-v${{ steps.version.outputs.name }}.apk"
+          cp "$APK" "$ASSET"
+          ls -la "$ASSET"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.name }}
+          ASSET: ${{ steps.apk.outputs.asset }}
+        run: |
+          cat > release-notes.md <<EOF
+          Lucent v$VERSION — Android video player.
+
+          - VLC-style library home: folders, search, continue watching, favourites, analytics
+          - Downloader and streaming (HLS/DASH/RTSP), including Widevine-protected stream playback
+          - Fast hardware-accelerated video converter
+          - Online subtitles with provider failover and caching
+          - Equalizer that works live, A-B loop, bookmarks, sleep timer
+          - Encrypted Private Vault (fingerprint/PIN)
+          - Mini-player inside the app and picture-in-picture on the home screen
+
+          Direct APK download below. If Android refuses to update over an older
+          Lucent test build (different signing key), uninstall the old build first.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists — refreshing asset and notes."
+            gh release upload "$TAG" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" \
+              --title "Lucent v$VERSION" \
+              --notes-file release-notes.md \
+              --repo "$GITHUB_REPOSITORY"
+          else
+            echo "Creating release $TAG."
+            gh release create "$TAG" "$ASSET" \
+              --title "Lucent v$VERSION" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json url,tagName,assets \
+            --jq '"Release: " + .url, (.assets[] | "Asset: " + .name + " (" + (.size|tostring) + " bytes) " + .url)'
